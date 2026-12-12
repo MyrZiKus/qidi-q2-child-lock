@@ -22,6 +22,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py39"
+extend-include = ["*.pyw"]
 line-length = 100
 
 [tool.ruff.lint]

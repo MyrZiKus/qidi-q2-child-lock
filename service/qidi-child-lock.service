@@ -8,6 +8,7 @@ ConditionPathExists=/etc/qidi-child-lock/config.json
 Type=simple
 ExecStart=/usr/local/bin/qidi-child-lock daemon
 Restart=no
+KillMode=mixed
 WatchdogSec=2s
 WatchdogSignal=SIGKILL
 TimeoutStopSec=2s

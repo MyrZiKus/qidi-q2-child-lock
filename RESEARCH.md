@@ -19,6 +19,10 @@ The [vendor Q2 repository](https://github.com/QIDITECH/QIDI_Q2), [community Q2 w
 
 No supported stock touch lock API was identified in the reviewed material. This is an open question for the actual firmware's menus and vendor support. Check those before installing anything. A screensaver alone does not establish that the first tap is consumed.
 
+## Additional offline check for [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2)
+
+On 2026-12-12 a local archived NA client was checked for text identifiers. It contains distinct `printer.emergency_stop`, `printer.print.cancel`, `printer.print.pause` and `printer.print.resume` identifiers and `sure_to_cancel_print`. A limited search for child-lock and screen-lock identifiers found no direct match. This does not establish a callable stock lock, the actual control layout, which actions require confirmation or the accessibility of any emergency control. No dynamic tracing or printer connection took place. Never equate ordinary job cancellation with emergency stopping. See [qualification gates](QUALIFICATION.md).
+
 ## Decision
 
 1. **Input.** Use a separate evdev reader and `EVIOCGRAB` only during a qualified idle lock. [Linux evdev](https://codebrowser.dev/linux/linux/drivers/input/evdev.c.html) implements the grab, ungrab and file release paths. A competing grab can fail. The final close normally drops ownership. Read [type B slots](https://docs.kernel.org/input/multi-touch-protocol.html) and treat [SYN_DROPPED](https://docs.kernel.org/input/event-codes.html) as grounds to abandon the session. Avoid virtual devices, injected events, LD_PRELOAD, changing client startup and stopping the stock UI.

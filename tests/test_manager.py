@@ -199,7 +199,7 @@ def test_contact_during_autolock(manager, clock):
     clock.return_value += 60
     dev = object.__new__(touch.Touch)
     dev.read = Mock(return_value=[(0, 0, 0)])
-    manager.touch.grab.side_effect = lambda: dev.grab()
+    manager.touch.grab.side_effect = lambda stamp: dev.grab()
     manager.step()
     assert manager.state == "open"
     manager.touch.grab.side_effect = None

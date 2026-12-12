@@ -1,4 +1,4 @@
-"""Single-owner input state machine. Forced release takes priority over draining."""
+"""Input state machine with a separate expiring evdev owner. Forced release takes priority over draining."""
 
 import logging
 import time
@@ -28,22 +28,30 @@ class Manager:
         self.visible = False
 
     def close(self):
+        # Faults always revoke input first. Normal drain has already removed
+        # the overlay and checked for contacts across that display fence.
         try:
-            if self.overlay:
-                self.overlay.close()
+            self.touch.release()
         finally:
             self.visible = False
-            self.touch.release()
             self.events.clear()
             self.testing = False
             self.state = "open"
             self.pin = ""
             self.wrong = False
             self.activity = self.clock()
+            if self.overlay:
+                self.overlay.close()
+
+    def check_age(self):
+        if self.clock() - self.guard.last >= MAX_AGE:
+            raise TimeoutError("Input permission expired")
 
     def permitted(self):
         if not self.guard.check(renew=self.state != "open"):
             return False
+        if self.state != "open":
+            self.touch.renew(self.guard.last)
         self.next_check = self.clock() + POLL
         return True
 
@@ -64,12 +72,14 @@ class Manager:
                 self.close()
                 return False
             try:
-                self.touch.grab()
+                self.touch.grab(self.guard.last)
             except ContactActive:
                 self.close()
                 return False
             if self.overlay:
-                self.overlay.show(ui.render())
+                frame = ui.render()
+                self.check_age()
+                self.overlay.show(frame)
                 self.visible = True
             self.testing = test
             self.state = "test" if test else "locked"
@@ -89,24 +99,27 @@ class Manager:
         if self.state not in ("open", "draining"):
             self.state = "draining"
             if self.overlay:
-                self.overlay.paint(ui.render(draining=True))
+                self.paint(draining=True)
+
+    def paint(self, draining=False):
+        frame = ui.render(len(self.pin), self.wrong, draining=draining)
+        self.check_age()
+        self.overlay.paint(frame)
+        self.check_age()
 
     def key(self, key):
         if self.state != "locked" or key is None:
             return
         self.wrong = False
-        if key == "C":
-            self.pin = ""
-        elif key == "<":
-            self.pin = self.pin[:-1]
-        elif key in "0123456789":
-            self.pin += key
+        self.pin = ui.edit_pin(self.pin, key)
         if len(self.pin) == 4:
-            if config.verify(self.cfg, self.pin):
+            valid = config.verify(self.cfg, self.pin)
+            self.check_age()
+            if valid:
                 self.unlock()
                 return
             self.pin, self.wrong = "", True
-        self.overlay.paint(ui.render(len(self.pin), self.wrong))
+        self.paint()
 
     def step(self):
         try:
@@ -119,13 +132,14 @@ class Manager:
         now = self.clock()
         if self.state != "open":
             if now - self.guard.last > MAX_AGE or (now >= self.next_check and not self.permitted()):
-                logging.warning("Safety clearance lost")
                 if self.testing:
                     raise RuntimeError("Trial lost safety clearance")
                 self.close()
+                logging.warning("Safety clearance lost")
                 return
             if self.visible:
                 self.overlay.check()
+                self.check_age()
         if not self.events:
             self.events.extend(self.touch.read())
         had_events = bool(self.events)
@@ -141,6 +155,7 @@ class Manager:
                 self.retry = now + 5
                 self.lock()
             return
+        self.check_age()
         # A single read can contain multiple complete contacts. Keep their
         # order, but run at most one expensive PIN verification per safety tick.
         while self.events:
@@ -163,6 +178,7 @@ class Manager:
             if self.visible:
                 self.overlay.close()
                 self.visible = False
+                self.check_age()
                 if self.touch.pending() or not self.touch.clear():
                     self.activity = self.clock()
                     return

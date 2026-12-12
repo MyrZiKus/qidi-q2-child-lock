@@ -1,4 +1,4 @@
-"""Linux evdev protocol B, no injection. Only the manager owns this fd."""
+"""Linux evdev protocol B, no injection. Only the isolated input process grabs this fd."""
 
 import array
 import fcntl

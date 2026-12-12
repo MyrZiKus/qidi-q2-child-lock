@@ -45,12 +45,12 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
 
     def child():
         device = Mock()
-        device.grab.side_effect = held.set
+        device.grab.side_effect = lambda stamp: held.set()
         device.read.side_effect = lambda: [(0, 3, 0)] if corrupt.is_set() else []
         device.frames.feed.side_effect = ValueError
         device.release.side_effect = released.set
         device.pending.return_value = False
-        runtime.touch.Touch = lambda: device
+        runtime.InputOwner = lambda: device
         runtime.display.Overlay = Mock()
         runtime.Guard = lambda: safety.Guard(telemetry)
         try:

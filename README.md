@@ -28,6 +28,14 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 
 Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The installed software uses only the Python standard library.
 
+### Interactive preview on a PC
+
+Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Enter a temporary four-digit demo PIN on the keypad, then try clearing, correcting or unlocking it. Switch between idle, heating, printing, paused and cooling views. Close the window to forget the demo PIN. No printer connection, local settings or hardware access is involved.
+
+![Proposed printing view using simulated values](demo/printing.png)
+
+Only the desktop preview supplies job data to the renderer. **Production locking during active states remains disabled.** The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
+
 ## Read-only diagnosis
 
 After obtaining permission to access the target, run the following from a reviewed checkout on the machine.

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import config, display, touch
 from .manager import Manager
+from .owner import InputOwner
 from .safety import Guard
 
 SOCKET = "/run/qidi-child-lock/control"
@@ -181,7 +182,7 @@ def run(stage):
         daemon = stage == "daemon"
         cfg = config.validate(config.read(config.CONFIG)) if daemon else config.DEFAULT
         overlay = None if stage == "poc" else display.Overlay(profile["plane"])
-        with closing(touch.Touch()) as device:
+        with closing(InputOwner()) as device:
 
             def authorize(active_config):
                 # Requests, timeouts and trials share the same last pre-grab check.

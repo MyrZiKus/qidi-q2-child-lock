@@ -1,0 +1,59 @@
+# Safety review and qualification record
+
+2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
+
+**Decision — retain cold-idle-only eligibility.** The product goal includes preventing accidental touches during print jobs. This revision only simulates the proposed job view on a desktop. The daemon has no setting to override the active-state gate. No Q2 was accessed or modified during development.
+
+## Hazards and design options
+
+A child may tap repeatedly, drag, use multiple fingers, hold a contact across an unlock or touch the screen while a remote job starts. Adults must still see machine state, faults and emergency controls. The keypad is an accidental-input barrier. Anyone with administrative access can reset the verifier. Keep children physically separated from the machine.
+
+1. Prefer a vendor-supported lock if it consumes unintended touches while preserving status, warnings and emergency actions. Investigate menus on the exact build. Strings in a client binary cannot demonstrate this behavior.
+2. The current full-screen overlay and exclusive grab hide and suppress the panel. They cannot preserve access to a touchscreen emergency action. A transparent hole in the overlay cannot route a physical touch through EVIOCGRAB. A special PIN-free software button would still depend on a working daemon. Do not emulate or forward emergency taps.
+3. A future design needs confirmed independent emergency access plus a verified way to keep all required stock emergency actions reachable. Investigate vendor routing first. If that cannot be demonstrated, do not enable exclusive capture for active states. A separate physical guard also requires testing for accidental activation, removal and emergency access.
+4. The prototype presents progress and temperatures without controls. It has no authorization role or command channel. A production status display would need real, timestamped progress, state, nozzle, bed and chamber data with visible faults and a defined loss-of-data response. No remote-control integration is changed.
+
+## Blocking-operation audit
+
+| Operation | Failure concern | Response |
+|---|---|---|
+| Preparation, config and DRM ownership checks | Stale permission before grab | Prepare first. Recheck the profile, current settings, shutdown flag and sample age before acquisition. The input owner independently checks age. |
+| EVIOCGRAB, slot snapshots, reads and release | Device I/O stalls | Private process owns evdev. The timer is armed before capture and disarmed after release. IPC failure closes the connection and requests process termination. |
+| Rendering, framebuffer write, SETPLANE, plane checks | Main loop may be unable to poll | The independent timer keeps running. Late work cannot renew an expired sample. Check age around rendering and before using late results. |
+| PIN hashing and application logging | CPU starvation or blocked output | No PIN computation or logging in the owner. Recheck age after hashing. Release before reporting a safety fault. |
+| Moonraker query | Slow or partial answer | Single in-flight worker. Wait up to 250 ms, capped by remaining clearance. Discard delayed results and refuse malformed data. |
+| Normal drain and RMFB | New touch during removal, blocked driver | Require quiet, contacts up and empty queue, then remove the plane, check age and contacts again. The owner timer continues throughout removal. |
+| Fault cleanup, crash or stalled watchdog | DRM cleanup can block | Request input release before cleanup. On controller death the private socket closes. If the manager hangs, sample expiry ends the owner independently. A stalled display may remain visible. |
+
+## Recovery target and limits
+
+The software expiry is **650 ms from the last accepted Klipper sample**, including IPC delay. The bench acceptance target is **at most 1,000 ms from that sample to loss of exclusive input ownership** for every induced manager stall under normal scheduling. Record the worst latency, not just the mean. Record stock image restoration and the first benign touch accepted by the stock client separately. A released descriptor does not prove that the correct screen is visible or usable.
+
+The 1,000 ms criterion is a project test threshold. It is not a guaranteed emergency response time. Polling permits a race with external activity. Sampling delay, stale underlying sensor values, CPU starvation, suspend, uninterruptible kernel waits and driver faults can invalidate timing assumptions. Forced release can leave a finger down or a stale keypad in front of live stock controls. Stop testing if this occurs. Keep hands away, use an independent safety path if needed and verify the stock view before further touches. Failure of any gate blocks qualification.
+
+## Offline evidence
+
+Linux x86_64 under WSL, Python 3.12.3. Commands from the repository root with pytest and Ruff available in the development environment.
+
+```sh
+python -m pytest -q -s --tb=short
+ruff check src tests demo
+ruff format --check src tests demo
+for file in scripts/*; do sh -n "$file" || exit 1; done
+```
+
+- **141 tests passed** in the recorded run. The review findings on exit status and DRM authorization are covered in `tests/test_linux.py`. Cancellation and soft timeout return distinct statuses. A denied or unsupported DRM query prevents capture. A failed presentation releases it.
+- `tests/test_owner.py` uses real Linux processes, sockets and timers. A temporary file lock stands in for evdev. During deliberate stalls, the test observed descriptor release by 683 ms for presentation, 679 ms for removal, 671 ms for rendering and 669 ms for PIN verification. These observations include the parent's wait for child exit. They are individual observations on the development host. A clean archive rerun passed the same 141 tests and observed 672, 690, 686 and 667 ms respectively. The worst observation across these two runs was 690 ms.
+- Fake clocks and status objects cover stale work, pauses, printing, heating, hot cooldown, telemetry loss and draining. Other tests cover process termination, startup cancellation, contact-at-deadline and configuration failure. No heater, motor, real display, kernel touchscreen or real emergency control was exercised.
+- An isolated staging run checked the installed launcher, systemd unit syntax, rollback, collision refusal and removal using temporary destinations and simulated privilege, service control and preflight. It did not start a system service. The desktop preview was also exercised with five synthetic scenes on Windows.
+
+## Physical work still blocked
+
+Each item requires owner permission and supervised testing. Begin with metadata only. Never conduct a capture trial on a busy, heating, cooling or paused printer. Do not create a dangerous state for verification.
+
+- [ ] Record model, firmware, native lock behavior, cancel and emergency paths, stock client descriptors, touch routing and actual display ownership. Check for additional input sources and client changes.
+- [ ] Establish an independent emergency path with qualified human verification. It must remain immediately accessible without PIN, network, screen, lock process or a functioning OS. SSH, Moonraker, a power switch by itself and a profile flag are inadequate evidence. Stop at diagnosis if absent.
+- [ ] On a cold, idle bench verify overlay visibility, touch calibration, single and multi-contact behavior, clean release, physical UI restoration and absence of unintended taps. Test startup, cancellation, process death and safe recovery with supervision.
+- [ ] Measure input ownership loss and actual UI recovery under representative load. Verify that no stock emergency action is ever intercepted. Record version, timing method and worst case. Restore and verify normal operation after each trial.
+- [ ] Exercise active transitions, disconnected telemetry, errors and repeated remote starts on a simulator or safe dedicated test fixture. Verify visibility of progress, temperatures, warnings and all required controls, and continued remote operation.
+- [ ] Review the evidence and design in a separate decision before any change to the production gate. This checklist grants no permission to enable active locking.

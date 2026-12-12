@@ -2,6 +2,7 @@
 
 import math
 import struct
+from dataclasses import dataclass
 
 W, H = 480, 272
 KEYS = {
@@ -25,6 +26,38 @@ FONT = dict(
 )
 
 
+FONT["%"] = "19190204081313"
+
+
+@dataclass(frozen=True)
+class JobView:
+    """Display-only values. Deliberately separate from safety authorization."""
+
+    state: str
+    percent: int
+    nozzle: int
+    bed: int
+    chamber: int
+
+    def __post_init__(self):
+        if self.state not in ("PRINTING", "PAUSED", "HEATING", "COOLING"):
+            raise ValueError("Invalid job state")
+        if type(self.percent) is not int or not 0 <= self.percent <= 100:
+            raise ValueError("Invalid progress")
+        if not all(type(v) is int and 0 <= v <= 999 for v in (self.nozzle, self.bed, self.chamber)):
+            raise ValueError("Invalid temperature")
+
+
+def edit_pin(pin, key):
+    if key == "C":
+        return ""
+    if key == "<":
+        return pin[:-1]
+    if key in "0123456789" and len(key) == 1 and len(pin) < 4:
+        return pin + key
+    return pin
+
+
 def hit(tap, matrix):
     a, b, c, d, e, f = matrix
 
@@ -39,7 +72,7 @@ def hit(tap, matrix):
     return first if first == last else None
 
 
-def render(count=0, wrong=False, draining=False):
+def render(count=0, wrong=False, draining=False, *, job=None):
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
     pixels = bytearray(struct.pack("<I", bg) * (W * H))
 
@@ -63,20 +96,40 @@ def render(count=0, wrong=False, draining=False):
             x += 6 * scale
 
     rect(12, 12, 184, 248, 0x182737, 12)
-    rect(87, 43, 34, 41, accent, 16)
-    rect(93, 49, 22, 32, 0x182737, 11)
-    rect(79, 64, 50, 37, accent, 6)
-    rect(99, 74, 10, 10, bg, 5)
-    rect(102, 79, 4, 12, bg)
-    text("CHILD LOCK", 104, 119, white)
-    for i in range(4):
-        rect(57 + 26 * i, 157, 16, 16, accent if i < count else 0x50687C, 8)
-    if draining:
-        text("LIFT FINGERS", 104, 207, accent)
-    elif wrong:
-        text("WRONG PIN", 104, 207, 0xFF897C)
+    if job is None:
+        rect(87, 43, 34, 41, accent, 16)
+        rect(93, 49, 22, 32, 0x182737, 11)
+        rect(79, 64, 50, 37, accent, 6)
+        rect(99, 74, 10, 10, bg, 5)
+        rect(102, 79, 4, 12, bg)
+        text("CHILD LOCK", 104, 119, white)
+        dots_y, prompt_y = 157, 207
     else:
-        text("ENTER PIN", 104, 207, accent)
+        color = {"PAUSED": 0xFFD072, "HEATING": 0xFFAB70, "COOLING": 0x7FCCFF}.get(
+            job.state, accent
+        )
+        text(job.state, 104, 27, color)
+        text(f"{job.percent}%", 104, 51, white, 3)
+        rect(28, 83, 152, 6, 0x354A5C, 3)
+        filled = round(job.percent * 1.52)
+        if filled:
+            rect(28, 83, filled, 6, color, min(3, filled // 2))
+        for i, (name, value) in enumerate(
+            (("NOZZLE", job.nozzle), ("BED", job.bed), ("CHAMBER", job.chamber))
+        ):
+            y = 104 + i * 25
+            text(name, 29 + 6 * len(name), y, 0xA8BECE)
+            text(f"{value:3} C", 151, y, white)
+        rect(28, 181, 152, 1, 0x354A5C)
+        dots_y, prompt_y = 196, 228
+    for i in range(4):
+        rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
+    if draining:
+        text("LIFT FINGERS", 104, prompt_y, accent)
+    elif wrong:
+        text("WRONG PIN", 104, prompt_y, 0xFF897C)
+    else:
+        text("ENTER PIN", 104, prompt_y, accent)
     for key, (x, y, w, h) in KEYS.items():
         digit = key.isdigit()
         rect(x, y, w, h, panel if digit else 0x15384C, 9)
