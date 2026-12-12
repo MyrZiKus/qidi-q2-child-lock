@@ -2,24 +2,29 @@
 
 import logging
 import time
+from collections import deque
 
 from . import config, ui
 from .safety import MAX_AGE
+from .touch import ContactActive
 
 QUIET = 0.25
 POLL = 0.25
 
 
 class Manager:
-    def __init__(self, touch, overlay, guard, cfg, matrix, clock=time.monotonic):
+    def __init__(self, touch, overlay, guard, cfg, matrix, clock=time.monotonic, *, authorize=None):
         self.touch, self.overlay, self.guard = touch, overlay, guard
         self.cfg, self.matrix, self.clock = config.validate(cfg), matrix, clock
         self.state = "open"
+        self.authorize = authorize
         self.activity = clock()
         self.pin = ""
         self.wrong = False
         self.next_check = 0
         self.retry = 0
+        self.events = deque()
+        self.testing = False
         self.visible = False
 
     def close(self):
@@ -29,13 +34,15 @@ class Manager:
         finally:
             self.visible = False
             self.touch.release()
+            self.events.clear()
+            self.testing = False
             self.state = "open"
             self.pin = ""
             self.wrong = False
             self.activity = self.clock()
 
     def permitted(self):
-        if not self.guard.check():
+        if not self.guard.check(renew=self.state != "open"):
             return False
         self.next_check = self.clock() + POLL
         return True
@@ -51,13 +58,20 @@ class Manager:
         try:
             if self.overlay:
                 self.overlay.prepare()
-            if self.clock() - self.guard.last > MAX_AGE:
+            if (
+                self.authorize is not None and not self.authorize(self.cfg)
+            ) or self.clock() - self.guard.last >= MAX_AGE:
                 self.close()
                 return False
-            self.touch.grab()
+            try:
+                self.touch.grab()
+            except ContactActive:
+                self.close()
+                return False
             if self.overlay:
                 self.overlay.show(ui.render())
                 self.visible = True
+            self.testing = test
             self.state = "test" if test else "locked"
             self.activity = self.clock()
             if not self.permitted():
@@ -106,14 +120,19 @@ class Manager:
         if self.state != "open":
             if now - self.guard.last > MAX_AGE or (now >= self.next_check and not self.permitted()):
                 logging.warning("Safety clearance lost")
+                if self.testing:
+                    raise RuntimeError("Trial lost safety clearance")
                 self.close()
                 return
             if self.visible:
                 self.overlay.check()
-        events = self.touch.read()
-        if events:
+        if not self.events:
+            self.events.extend(self.touch.read())
+        had_events = bool(self.events)
+        if had_events:
             self.activity = self.clock()
         if self.state == "open":
+            self.events.clear()
             if (
                 self.cfg["auto"]
                 and now >= self.retry
@@ -122,16 +141,19 @@ class Manager:
                 self.retry = now + 5
                 self.lock()
             return
-        repaint = False
-        for event in events:
-            tap = self.touch.frames.feed(*event)
-            if tap and self.state == "locked" and not repaint:
+        # A single read can contain multiple complete contacts. Keep their
+        # order, but run at most one expensive PIN verification per safety tick.
+        while self.events:
+            tap = self.touch.frames.feed(*self.events.popleft())
+            if tap and self.state == "locked":
                 key = ui.hit(tap, self.matrix)
+                verifying = len(self.pin) == 3 and key is not None and key.isdigit()
                 self.key(key)
-                repaint = key is not None
+                if verifying:
+                    break
         if (
             self.state == "draining"
-            and not events
+            and not had_events
             and self.clock() - self.activity >= QUIET
             and self.touch.clear()
             and not self.touch.pending()

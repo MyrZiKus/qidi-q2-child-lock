@@ -13,7 +13,9 @@ import pytest
 from qidi_child_lock import cli, config, runtime, safety
 
 
-@pytest.mark.parametrize("reason", ["sigterm", "broken-config", "changed-profile", "bad-frame"])
+@pytest.mark.parametrize(
+    "reason", ["sigterm", "broken-config", "changed-profile", "numeric-flag", "bad-frame"]
+)
 def test_service(reason, tmp_path, monkeypatch, cfg, sample):
     profile = dict(
         firmware="1.2",
@@ -71,6 +73,9 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
             config.CONFIG.write_text("{")
         elif reason == "changed-profile":
             config.PROFILE.write_text("{}")
+        elif reason == "numeric-flag":
+            # 1 == True in Python, but JSON numbers are invalid attestations.
+            config.PROFILE.write_text(json.dumps(dict(profile, independent_stop_verified=1)))
         elif reason == "bad-frame":
             corrupt.set()
         else:

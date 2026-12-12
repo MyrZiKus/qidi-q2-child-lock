@@ -158,3 +158,20 @@ def test_kms_layout(monkeypatch):
     assert attached and layer.buffer[2048 : 2048 + 1920] == frame[1920:3840]
     layer.close()
     assert not attached
+
+
+def test_trial_revocation_is_failure(manager, sample, clock, monkeypatch):
+    manager.overlay = None
+    monkeypatch.setattr(runtime.time, "monotonic", clock)
+    monkeypatch.setattr(signal, "signal", Mock())
+    monkeypatch.setattr(signal, "setitimer", Mock())
+
+    def advance(duration):
+        clock.return_value += duration
+        if manager.state == "test":
+            sample["status"]["extruder"]["target"] = 100
+
+    monkeypatch.setattr(runtime.time, "sleep", advance)
+    with pytest.raises(RuntimeError):
+        runtime.trial(manager, lambda: False)
+    assert manager.state == "open"

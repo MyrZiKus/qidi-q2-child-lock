@@ -64,6 +64,14 @@ def notify():
             sock.sendto(b"WATCHDOG=1", "\0" + path[1:] if path.startswith("@") else path)
 
 
+def revalidate(profile, stage):
+    current = config.read(config.PROFILE)
+    if current != profile:
+        raise ValueError("Profile changed")
+    # JSON 1 compares equal to True. Validate types even when values compare equal.
+    config.profile(current, profile["firmware"], stage)
+
+
 def serve(manager, profile, stopping):
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
         Path(SOCKET).unlink(missing_ok=True)
@@ -76,8 +84,7 @@ def serve(manager, profile, stopping):
             if now >= heartbeat:
                 notify()
                 heartbeat = now + 0.4
-                if config.read(config.PROFILE) != profile:
-                    raise ValueError("Profile changed")
+                revalidate(profile, "daemon")
                 cfg = config.validate(config.read(config.CONFIG))
                 if cfg != manager.cfg:
                     manager.unlock()
@@ -95,10 +102,7 @@ def serve(manager, profile, stopping):
                     continue
                 if stopping():
                     break
-                if cmd == b"lock" and config.read(config.CONFIG) != manager.cfg:
-                    reply = b"refused"
-                else:
-                    reply = request(manager, cmd)
+                reply = request(manager, cmd)
                 try:
                     client.sendall(reply)
                 except OSError:
@@ -160,7 +164,17 @@ def run(stage):
         cfg = config.validate(config.read(config.CONFIG)) if daemon else config.DEFAULT
         overlay = None if stage == "poc" else display.Overlay(profile["plane"])
         with closing(touch.Touch()) as device:
-            manager = Manager(device, overlay, Guard(), cfg, profile.get("matrix"))
+
+            def authorize(active_config):
+                # Requests, timeouts and trials share the same last pre-grab check.
+                revalidate(profile, stage)
+                if daemon and config.validate(config.read(config.CONFIG)) != active_config:
+                    return False
+                return not stopping
+
+            manager = Manager(
+                device, overlay, Guard(), cfg, profile.get("matrix"), authorize=authorize
+            )
             try:
                 if daemon:
                     serve(manager, profile, lambda: stopping)

@@ -1,3 +1,6 @@
+import json
+import threading
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -69,3 +72,59 @@ def test_get(monkeypatch):
     conn.request.assert_called_once_with("GET", safety.QUERY)
     assert "heater_generic%20chamber" in safety.QUERY
     conn.close.assert_called_once()
+
+
+def test_renewal_must_not_bridge_gap(manager, sample, clock):
+    assert manager.lock()
+    clock.return_value += 0.55
+
+    def slow():
+        clock.return_value += 0.18
+        sample["eventtime"] = clock()
+        return sample
+
+    manager.guard.fetch = slow
+    manager.step()
+    assert manager.state == "open"
+
+
+def test_recheck_after_display_delay(manager, clock):
+    def delayed(_pixels):
+        clock.return_value += 1
+
+    manager.overlay.show.side_effect = delayed
+    assert not manager.lock()
+    manager.touch.release.assert_called_once()
+
+
+def test_stalled_response_has_total_budget(manager, sample):
+    assert manager.lock()
+    started = time.monotonic()
+    release = threading.Event()
+    calls = []
+
+    def slow():
+        calls.append(True)
+        release.wait(1.5)
+        return sample
+
+    manager.guard.fetch = slow
+    manager.clock.return_value += 0.26
+    try:
+        manager.step()
+        assert manager.state == "open"
+        assert not manager.guard.check()
+        assert calls == [True]
+        assert time.monotonic() - started < 0.8
+    finally:
+        release.set()
+
+
+def test_oversized_telemetry(monkeypatch):
+    cls = Mock()
+    monkeypatch.setattr(safety, "HTTPConnection", cls)
+    response = cls.return_value.getresponse.return_value
+    response.status = 200
+    response.read.return_value = json.dumps({"result": 42}).encode().ljust(65537)
+    with pytest.raises(ValueError):
+        safety.snapshot()

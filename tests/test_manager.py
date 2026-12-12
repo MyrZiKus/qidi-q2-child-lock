@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from qidi_child_lock import runtime, ui
+from qidi_child_lock import runtime, touch, ui
 
 SYNC = (0, 0, 0)
 
@@ -176,3 +176,76 @@ def test_slow_prepare(manager, clock):
     assert not manager.lock()
     manager.touch.grab.assert_not_called()
     manager.overlay.close.assert_called_once()
+
+
+def test_batched_pin(manager):
+    assert manager.lock()
+    manager.touch.read.return_value = sum((tap(key) for key in "0428"), [])
+    manager.step()
+    assert manager.state == "draining"
+
+
+def test_no_skipped_wrong_digit(manager):
+    assert manager.lock()
+    for keys in ("09", "4", "2", "8"):
+        manager.touch.read.return_value = sum((tap(key) for key in keys), [])
+        manager.step()
+    assert manager.state == "locked"
+    assert manager.pin == "8"
+
+
+def test_contact_during_autolock(manager, clock):
+    manager.cfg["auto"] = True
+    clock.return_value += 60
+    dev = object.__new__(touch.Touch)
+    dev.read = Mock(return_value=[(0, 0, 0)])
+    manager.touch.grab.side_effect = lambda: dev.grab()
+    manager.step()
+    assert manager.state == "open"
+    manager.touch.grab.side_effect = None
+    clock.return_value += 10
+    manager.step()
+    assert manager.state == "open"
+    clock.return_value += 51
+    manager.step()
+    assert manager.state == "locked"
+
+
+def test_authorization_changes_while_preparing(manager, clock):
+    manager.cfg["auto"] = True
+    allowed = True
+
+    def revoke():
+        nonlocal allowed
+        allowed = False
+
+    manager.authorize = lambda cfg: allowed
+    manager.overlay.prepare.side_effect = revoke
+    clock.return_value += 60
+    manager.step()
+    assert manager.state == "open"
+    manager.touch.grab.assert_not_called()
+    manager.overlay.close.assert_called_once()
+
+
+def test_remaining_taps_resume_after_safety_tick(manager, clock):
+    assert manager.lock()
+    manager.touch.read.return_value = sum((tap(key) for key in "99990428"), [])
+    manager.step()
+    assert manager.wrong and manager.state == "locked"
+    manager.touch.read.return_value = []
+    clock.return_value += 0.26
+    manager.step()
+    assert manager.state == "draining"
+
+
+def test_revoke_before_processing_buffered_taps(manager, clock, sample):
+    assert manager.lock()
+    manager.touch.read.return_value = sum((tap(key) for key in "99990428"), [])
+    manager.step()
+    assert manager.wrong and manager.state == "locked"
+    sample["status"]["print_stats"]["state"] = "printing"
+    clock.return_value += 0.26
+    manager.step()
+    assert manager.state == "open" and not manager.events
+    manager.touch.release.assert_called_once()

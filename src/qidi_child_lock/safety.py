@@ -1,6 +1,7 @@
 """One local, read-only snapshot. Any failure revokes permission."""
 
 import json
+import threading
 import time
 from http.client import HTTPConnection
 from urllib.parse import quote
@@ -16,6 +17,8 @@ OBJECTS = (
 ) + HEATERS
 QUERY = "/printer/objects/query?" + "&".join(map(quote, OBJECTS))
 MAX_AGE = 0.65
+REQUEST_BUDGET = 0.25
+MAX_RESPONSE = 65536
 
 
 def number(x):
@@ -51,13 +54,16 @@ def safe(result, now, previous):
 
 
 def snapshot():
-    conn = HTTPConnection("127.0.0.1", 7125, timeout=0.25)
+    conn = HTTPConnection("127.0.0.1", 7125, timeout=REQUEST_BUDGET)
     try:
         conn.request("GET", QUERY)
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError("No current status")
-        return json.loads(response.read(65537))["result"]
+        raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            raise ValueError("Oversized status")
+        return json.loads(raw)["result"]
     finally:
         conn.close()
 
@@ -66,11 +72,35 @@ class Guard:
     def __init__(self, fetch=snapshot, clock=time.monotonic):
         self.fetch, self.clock = fetch, clock
         self.last = -1
+        self.worker = None
 
-    def check(self):
+    def check(self, renew=False):
+        # Socket timeouts apply to individual operations. Bound the total wait
+        # as well, even if a response arrives one byte at a time.
+        start = self.clock()
+        deadline = start + REQUEST_BUDGET
+        if renew:
+            deadline = min(deadline, self.last + MAX_AGE)
+        if start >= deadline or (self.worker and self.worker.is_alive()):
+            return False
+
+        reply = []
+
+        def read_once():
+            try:
+                reply.append(self.fetch())
+            except Exception:
+                pass  # An empty reply denies the grab. Never log response data.
+
+        self.worker = threading.Thread(target=read_once, daemon=True)
+        self.worker.start()
+        self.worker.join(max(0, deadline - self.clock()))
+        now = self.clock()
+        if self.worker.is_alive() or not reply or now >= deadline:
+            return False
         try:
-            result = self.fetch()
-            if safe(result, self.clock(), self.last):
+            result = reply[0]
+            if safe(result, now, self.last):
                 self.last = result["eventtime"]
                 return True
         except Exception:

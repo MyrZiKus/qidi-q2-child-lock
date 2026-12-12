@@ -12,6 +12,10 @@ SLOT, X, Y, TRACK = 47, 53, 54, 57
 BTN_TOUCH = 330
 
 
+class ContactActive(Exception):
+    """Retry after another complete idle interval."""
+
+
 def discover(base=Path("/sys/class/input")):
     candidates = []
     for path in base.glob("event*"):
@@ -131,14 +135,16 @@ class Touch:
 
     def grab(self):
         if self.read() or not self.clear():
-            raise ValueError("Touch active")
+            raise ContactActive()
         fcntl.ioctl(self.fd, GRAB, 1)
         self.held = True
         try:
             slot = query(self.fd, 0x40 + SLOT, 6)[0]
             self.frames = Frames(slot, self.slots(X), self.slots(Y))
-            if not 0 <= slot < self.count or self.read() or not self.clear():
-                raise ValueError("Touch changed during acquisition")
+            if not 0 <= slot < self.count:
+                raise ValueError("Bad initial slot")
+            if self.read() or not self.clear():
+                raise ContactActive()
         except BaseException:
             self.release()
             raise
