@@ -1,0 +1,8 @@
+{
+  "firmware": "UNVERIFIED",
+  "matrix": [1, 0, 0, 0, 1, 0],
+  "plane": 0,
+  "independent_stop_verified": false,
+  "input_verified": false,
+  "overlay_verified": false
+}

@@ -1,0 +1,81 @@
+# QIDI Q2 Child Lock
+
+Experimental, offline touchscreen guard for the QIDI Q2. A four-digit keypad covers the stock interface while the printer is cold and idle. The intended use is preventing accidental taps by children. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
+
+**Hardware status · unverified.** No printer has been tested by this project. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+
+![480 by 272 software render with two masked digits](preview.png)
+
+[Research and sources](RESEARCH.md) · [Architecture and failure modes](ARCHITECTURE.md) · [MIT license](LICENSE)
+
+## Safety first
+
+The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. Only consider activation with an independently verified, immediately accessible emergency stop that works without the display, software and network. If that is unavailable, stop after read-only diagnosis.
+
+No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The software refuses known active, hot, stale and unknown states. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
+
+## Try it without hardware
+
+Use Linux or WSL with Python 3.9+ and pytest. Run these commands on a development machine from the repository root.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'pytest>=7,<10'
+python -m pytest -q
+for file in scripts/*; do sh -n "$file" || exit 1; done
+```
+
+Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The installed software uses only the Python standard library.
+
+## Read-only diagnosis
+
+After obtaining permission to access the target, run the following from a reviewed checkout on the machine.
+
+```sh
+sudo sh scripts/diagnose.sh
+```
+
+This reads local package, kernel, OS, input, framebuffer, selected process and systemd metadata. It does not open the touchscreen or DRM device, send HTTP requests, write a report file or change services. Missing information stays unknown. Review output for identifying details before sharing it. Check the stock menus for a native lock first.
+
+## Physical qualification checklist
+
+Every item below requires separate on-device work. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
+
+1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify emergency access independently. Record the original service state. Keep a trusted offline copy of this checkout for removal.
+2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display and available XR24 overlays without grabbing or painting. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
+3. Only after preflight passes, `sudo sh scripts/install.sh --install` copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
+4. Install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Record `independent_stop_verified` as true only after physical verification. Keep both remaining flags false. Files must be root-owned and private.
+5. For the input-only proof, run `sudo qidi-child-lock poc`. The stock image remains visible. The grab lasts **at most ten seconds by design**, including preparation and drain. No autostart is involved. Keep hands away during transitions. Confirm a harmless test contact is suppressed, normal input resumes, and termination with Ctrl+C releases ownership. Verify on a benign screen that no residual action occurs. Confirm protocol B coordinates against known pixel positions, including edges and center. Record the measured affine `matrix` and only then set `input_verified` to true.
+6. Enter the candidate `plane` ID printed by preflight. Run `sudo qidi-child-lock display-test`. This separate bounded test displays the keypad and captures touches without accepting a PIN. Check visibility, colors, coverage, stock updates behind it and automatic restoration. On a supervised bench verify recovery on process death, including last-close behavior, before marking `overlay_verified` true. If cleanup, visibility or emergency access is uncertain, remove the extension.
+7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and independent stop access again after release.
+
+## Operation after qualification
+
+```sh
+sudo qidi-child-lock set-pin
+sudo systemctl start qidi-child-lock.service
+sudo qidi-child-lock status
+sudo qidi-child-lock lock
+sudo qidi-child-lock unlock
+sudo qidi-child-lock status
+```
+
+Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The X key deletes one digit. CLEAR resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
+
+| Command with sudo | Effect |
+|---|---|
+| `qidi-child-lock set-timeout 90` | Set inactivity in seconds, 1–86400. Default 60. |
+| `qidi-child-lock enable` | Enable inactivity locking after PIN setup. Default off. |
+| `qidi-child-lock disable` | Turn off inactivity locking. Use `unlock` to release an existing lock explicitly. |
+| `systemctl enable qidi-child-lock.service` | Optional startup on boot, only after successful supervised tests. |
+| `systemctl disable --now qidi-child-lock.service` | Stop the extension and turn off boot startup. |
+| `journalctl -u qidi-child-lock.service -n 40` | Inspect recent service messages. |
+
+A timeout does not override the printer's idle state. Every lock requires fresh local Moonraker data, all three heaters below 40 °C with zero targets and power, and no active job or pause. See [the complete policy](ARCHITECTURE.md). A changed profile requires a fresh service start. Repeat qualification after firmware or hardware changes. Do not enable unattended use based on the software tests.
+
+## Recovery and removal
+
+Lift all fingers. From the second administrative session, try `sudo qidi-child-lock unlock`. For a service fault or invalid config, use `sudo systemctl disable --now qidi-child-lock.service`. A standalone trial runs independently and has its own alarm. Interrupt it in its terminal. Confirm the stock image and benign tap response physically. If either fails, leave the guard disabled and keep the printer out of service pending inspection. Do not restart Klipper, Moonraker or the vendor UI as part of this procedure.
+
+With trials finished, run `sudo sh scripts/uninstall.sh` from the saved checkout. It disables and stops only the extension, removes its unit, launcher, installed Python files, profile and PIN verifier, then removes empty project directories. Review any unexpected files separately. The checkout and system journal history remain with the operator.

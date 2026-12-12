@@ -1,0 +1,12 @@
+.research/
+.venv/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+/local/
+/config.json
+/profile.json
+/dist/
+/build/

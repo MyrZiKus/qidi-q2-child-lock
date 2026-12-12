@@ -1,0 +1,42 @@
+# Architecture and failure model
+
+## Boundaries
+
+One foreground Python process owns the evdev descriptor. A directory lock prevents overlapping trials and daemon sessions. No background helper inherits a grab. Only a local root client can use the Unix `SOCK_SEQPACKET` socket under `/run/qidi-child-lock`. It accepts `status`, `lock` and `unlock`. Config commands update a private file atomically. There is no network listener. The only outgoing request is a fixed HTTP GET to loopback port 7125.
+
+The service needs device and configuration access. It runs as root under systemd with a read-only system view, private temporary directory, disabled core dumps and no automatic restart. It has no dependency that starts or stops another printer service. The watchdog receives a heartbeat from the event loop, with a two-second kill timeout under systemd. The separate ten-second trial uses a process alarm. Scheduling delays, uninterruptible kernel operations and broken device drivers can delay recovery.
+
+## Lifecycle
+
+| State | Entry | Exit |
+|---|---|---|
+| Open | Startup or release | Observe without grabbing. Reset the monotonic timer on input. A manual request or enabled inactivity timer can attempt acquisition. |
+| Acquiring | Fresh cold-idle permission and at least 250 ms quiet | Allocate a private buffer if needed. Reject stale preparation, queued events or active contacts. Grab, recheck, present the overlay and check safety again. Roll back on failure. |
+| Locked | Verified profile and valid PIN verifier | Touch-up on a single key enters a digit. Clear and backspace edit the entry. A wrong fourth digit clears the entry. A correct PIN, SSH unlock or config change requests draining. |
+| Test | Supervised `poc` or `display-test` | The first captures input only. The second additionally displays the keypad. Neither accepts PINs. The alarm starts before acquisition, with early drain and release inside ten seconds. |
+| Draining | Normal unlock | Discard all events, including contacts made during the transition. Wait for 250 ms quiet, complete reports, empty queue, BTN_TOUCH up and all tracking IDs inactive. Remove the overlay while holding the grab. Recheck for contacts before ungrabbing. |
+| Forced release | Lost permission, invalid input, device or application fault | Remove our framebuffer, ungrab in a finally block and close descriptors on exit. A telemetry refusal returns to open. Fatal I/O and malformed configuration terminate the service. |
+
+The frame parser follows slot selection across reports and seeds X/Y from kernel slot state because evdev can suppress unchanged coordinates. It rejects multi-contact taps, ignores off-key releases and abandons a desynchronized stream. Nothing is replayed to the stock application. A signal requests orderly exit with bounded draining for the daemon. The trial exits promptly on termination. An error, forced stop or SIGKILL can bypass draining. There is also no atomic Linux operation combining the last contact query and ungrab. Absolute zero residual events under abrupt failure cannot be promised. Check this physically with harmless screen areas.
+
+## Safety policy
+
+The [guard](src/qidi_child_lock/safety.py) compares a local Klipper monotonic timestamp against the host clock. A usable response must be at most 650 ms old and strictly newer than the last accepted sample. The service requests fresh data before and after grabbing and about every 250 ms while held. The socket timeout is 250 ms per operation. Slow preparation, an expired sample, connection failure, unauthorized response, unknown state or incomplete schema denies or revokes the grab.
+
+All of the following must hold together.
+
+- Klipper webhooks ready, idle_timeout exactly Idle, print_stats standby, complete or cancelled.
+- No active virtual SD job or pause. The profile expects exactly extruder, heater_bed and heater_generic chamber. An extra heater requires a code and test review.
+- Every heater reports target and power zero, with a measured temperature strictly between 0 and 40 °C. These are conservative project limits. They do not certify a safe surface temperature.
+
+An inactivity timeout is only an eligibility threshold. The printer's own idle timer can be much longer. Failed automatic checks retry after five seconds. Never shorten printer safety timers to force a lock.
+
+A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. A suitable independent emergency path must be physically verified, remain accessible and work without the panel, network, OS or this software. The profile records the operator's attestation. Software cannot verify it. No path means no activation. Keep remote jobs and unattended operation out of bench tests. The guard never sends G-code or calls a shutdown endpoint.
+
+## Display and persistence
+
+The display backend is restricted to a single active 480×272 CRTC and an unused legacy XR24 overlay compatible with that CRTC. It never writes fb0, sets a display mode, displaces a primary plane or requests forced master ownership. A driver may refuse access, expose no extra planes or place the overlay below the primary. Readback checks attachment, not visibility. Manual qualification is mandatory. The private 32-bit image uses about 510 KiB before pitch padding. A new frame is drawn only when the view changes. Raw device data and PIN digits are never logged.
+
+The profile binds the Debian package version, overlay ID, independent-stop attestation, calibration and qualification flags. Verify these again after hardware, software or boot topology changes. The example deliberately fails validation. A valid matrix maps raw coordinates to screen pixels as `u = a*x + b*y + c` and `v = d*x + e*y + f`. The file stores `[a,b,c,d,e,f]`. Measure on the target panel.
+
+The four ASCII digits are collected through a non-echoing terminal and confirmed. The private config stores a random 128-bit salt and PBKDF2-HMAC-SHA256 verifier with 200,000 iterations. Verification uses a constant-time comparison. There are only 10,000 PINs. A privileged local user can reset the configuration. This protects against accidental taps and offers no meaningful defense against a determined attacker.

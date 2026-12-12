@@ -1,0 +1,5 @@
+#!/bin/sh
+exec /usr/bin/python3 -IB -c 'import sys
+sys.path.insert(0,"/opt/qidi-child-lock")
+from qidi_child_lock.cli import main
+sys.exit(main())' "$@"

@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+[ "$(id -u)" = 0 ] || { echo "Run as root"; exit 1; }
+cd "$(dirname "$0")/.."
+app=/opt/qidi-child-lock
+cli=/usr/local/bin/qidi-child-lock
+unit=/etc/systemd/system/qidi-child-lock.service
+etc=/etc/qidi-child-lock
+for path in "$app" "$cli" "$unit" "$etc"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then echo "Already exists: $path"; exit 1; fi
+done
+command -v systemctl >/dev/null
+command -v install >/dev/null
+if systemctl cat qidi-child-lock.service >/dev/null 2>&1; then
+    echo "Existing unit detected"; exit 1
+fi
+systemctl is-active --quiet qidi-client.service || { echo 'Stock service required'; exit 1; }
+/usr/bin/python3 -IB -c 'import sys,hashlib
+if sys.version_info < (3,9) or not hasattr(hashlib,"pbkdf2_hmac"): sys.exit("Python 3.9+ with PBKDF2 required")
+sys.path.insert(0,"src")
+from qidi_child_lock.runtime import run
+run("probe")'
+echo 'Preflight passed. No proof of hardware compatibility.'
+[ "$#" -ne 0 ] || { echo 'Use --install to copy files without starting or enabling.'; exit 0; }
+[ "$#" = 1 ] && [ "$1" = --install ] || exit 2
+umask 077
+mkdir "$app"
+rollback() {
+    rm -f "$unit" "$cli" "$app"/qidi_child_lock/*.py "$app/.managed"
+    rmdir "$app/qidi_child_lock" "$app" "$etc" 2>/dev/null || :
+    systemctl daemon-reload || :
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$etc" "$app/qidi_child_lock"
+for module in __init__ cli config display manager runtime safety touch ui; do
+    install -m 0644 "src/qidi_child_lock/$module.py" "$app/qidi_child_lock/"
+done
+install -m 0755 scripts/qidi-child-lock "$cli"
+install -m 0644 service/qidi-child-lock.service "$unit"
+touch "$app/.managed"
+systemctl daemon-reload
+trap - EXIT HUP INT TERM
+echo 'Installed, inactive. Read README before qualification.'

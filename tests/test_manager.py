@@ -1,0 +1,178 @@
+import logging
+from unittest.mock import Mock
+
+import pytest
+
+from qidi_child_lock import runtime, ui
+
+SYNC = (0, 0, 0)
+
+
+def tap(key):
+    x, y, *_ = ui.KEYS[key]
+    return [
+        (3, 57, 1),
+        (3, 53, x + 20),
+        (3, 54, y + 20),
+        (1, 330, 1),
+        SYNC,
+        (3, 57, -1),
+        (1, 330, 0),
+        SYNC,
+    ]
+
+
+def test_timeout(manager, clock):
+    clock.return_value += 61
+    manager.step()
+    assert manager.state == "open"
+    manager.cfg["auto"] = True
+    manager.touch.read.return_value = [SYNC]
+    manager.step()
+    manager.touch.read.return_value = []
+    clock.return_value += 59
+    manager.step()
+    assert manager.state == "open"
+    clock.return_value += 1
+    manager.step()
+    assert manager.state == "locked"
+
+
+def test_keypad(manager, clock, caplog):
+    caplog.set_level(logging.INFO)
+    assert runtime.request(manager, b"lock") == b"locked"
+    assert runtime.request(manager, b"status") == b"locked"
+    for label in "1111":
+        manager.touch.read.return_value = tap(label)
+        manager.step()
+    assert manager.wrong and not manager.pin
+    for label in "91<C0428":
+        manager.touch.read.return_value = tap(label)
+        manager.step()
+    assert not manager.pin and manager.state == "draining"
+    assert "0428" not in caplog.text
+    manager.touch.read.return_value = []
+    clock.return_value += 0.26
+    manager.step()
+    assert manager.state == "open"
+    manager.touch.release.assert_called_once()
+
+
+def test_release_quiet(manager, clock):
+    assert manager.lock()
+    assert runtime.request(manager, b"unlock") == b"draining"
+    manager.touch.read.return_value = tap("6")[:5]
+    manager.step()
+    manager.touch.clear.return_value = False
+    manager.touch.read.return_value = []
+    clock.return_value += 0.30
+    manager.step()
+    manager.touch.release.assert_not_called()
+    manager.touch.read.return_value = tap("6")[5:]
+    manager.touch.clear.return_value = True
+    manager.step()
+    assert not manager.pin
+    manager.touch.read.return_value = []
+    clock.return_value += 0.20
+    manager.step()
+    manager.touch.release.assert_not_called()
+    manager.touch.pending.return_value = True
+    clock.return_value += 0.10
+    manager.step()
+    manager.touch.release.assert_not_called()
+    manager.touch.pending.return_value = False
+    manager.step()
+    manager.touch.release.assert_called_once()
+
+
+@pytest.mark.parametrize("cause", ["print", "heat", "offline", "stall"])
+def test_emergency_priority(manager, clock, sample, cause):
+    assert manager.lock()
+    manager.touch.clear.return_value = False
+    if cause == "heat":
+        sample["status"]["heater_generic chamber"]["target"] = 30
+    if cause == "print":
+        sample["status"]["print_stats"]["state"] = "printing"
+    if cause == "offline":
+        manager.guard.fetch = Mock(side_effect=TimeoutError)
+    clock.return_value += 1 if cause == "stall" else 0.26
+    manager.step()
+    assert manager.state == "open"
+    manager.touch.release.assert_called_once()
+
+
+@pytest.mark.parametrize("which", ["prepare", "grab", "show", "check", "read", "close"])
+def test_cleanup(manager, which):
+    obj = manager.touch if which in ("grab", "read") else manager.overlay
+    with pytest.raises(OSError):
+        if which in ("prepare", "grab", "show"):
+            getattr(obj, which).side_effect = OSError
+            manager.lock()
+        else:
+            assert manager.lock()
+            getattr(obj, which).side_effect = OSError
+            if which == "close":
+                manager.close()
+            else:
+                manager.step()
+    manager.touch.release.assert_called_once()
+    manager.overlay.close.assert_called_once()
+
+
+@pytest.mark.parametrize("event", [(0, 3, 0), (3, 47, -1), (3, 47, 2), (3, 57, -1), (1, 330, 2)])
+def test_bad_stream(manager, event):
+    manager.lock()
+    manager.touch.read.return_value = [event]
+    with pytest.raises(ValueError):
+        manager.step()
+    manager.touch.release.assert_called_once()
+
+
+def test_multiple_contacts(manager):
+    manager.lock()
+    manager.touch.read.return_value = (
+        tap("5")[:5] + [(3, 47, 1), (3, 57, 2), SYNC, (3, 57, -1), (3, 47, 0)] + tap("5")[5:]
+    )
+    manager.step()
+    assert not manager.pin
+
+
+def test_wrong_plane_or_post_grab_change(manager):
+    manager.guard.check = Mock(side_effect=[True, False])
+    assert not manager.lock()
+    manager.touch.release.assert_called_once()
+
+
+def test_test_no_ui(manager):
+    manager.overlay = None
+    manager.cfg["digest"] = None
+    assert not manager.lock()
+    assert manager.lock(test=True)
+    manager.touch.read.return_value = tap("1")
+    manager.step()
+    assert not manager.pin
+    manager.close()
+
+
+def test_contact_arrives_during_display_removal(manager, clock):
+    manager.lock()
+    manager.unlock()
+    clock.return_value += 0.26
+    manager.touch.pending.side_effect = [False, True, False]
+    manager.step()
+    assert manager.state == "draining"
+    manager.touch.release.assert_not_called()
+    clock.return_value += 0.26
+    manager.step()
+    assert manager.state == "open"
+    manager.touch.release.assert_called_once()
+
+
+def test_slow_prepare(manager, clock):
+    def delayed():
+        clock.return_value += 1
+
+    manager.overlay.prepare.side_effect = delayed
+    assert not manager.lock()
+    manager.touch.grab.assert_not_called()
+    manager.overlay.close.assert_called_once()
