@@ -26,6 +26,16 @@ def drm(fd, cmd, fmt, *values):
     return layout.unpack(buf)
 
 
+def accessible_objects(fd):
+    # MODE_GET_LEASE checks DRM_MASTER on this very file, like SETPLANE.
+    # This query never requests master, leases objects or changes scanout.
+    ids = array.array("I", [0] * 4096)
+    count, _, _ = drm(fd, 0xC8, "IIQ", len(ids), 0, ids.buffer_info()[0])
+    if not 0 < count <= len(ids):
+        raise PermissionError("Cannot verify DRM object access")
+    return set(ids[:count])
+
+
 def resources(fd):
     # Legacy clients see only overlays. Never request universal planes.
     ids = array.array("I", [0] * 64)
@@ -41,11 +51,16 @@ def resources(fd):
     if len(active) != 1 or active[0][2] != (W, H):
         raise ValueError("Expected one active 480x272 CRTC")
     index, crtc, _ = active[0]
+    allowed = accessible_objects(fd)
+    if crtc not in allowed:
+        raise PermissionError("No DRM access to active CRTC")
     _, count = drm(fd, 0xB5, "QI4x", addr, 64)
     if count > 64:
         raise ValueError("Unexpected plane count")
     free = []
     for plane in ids[:count]:
+        if plane not in allowed:
+            continue
         data, formats = plane_info(fd, plane)
         if not data[1] and not data[2] and data[3] & (1 << index) and XR24 in formats:
             free.append(plane)

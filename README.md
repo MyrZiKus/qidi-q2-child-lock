@@ -43,12 +43,25 @@ This reads local package, kernel, OS, input, framebuffer, selected process and s
 Every item below requires separate on-device work. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
 
 1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify emergency access independently. Record the original service state. Keep a trusted offline copy of this checkout for removal.
-2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display and available XR24 overlays without grabbing or painting. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
+2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display, available XR24 overlays and DRM object access without grabbing or painting. An unsupported or denied GET_LEASE check stops preflight. The runtime repeats the check on its own display descriptor before grabbing. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
 3. Only after preflight passes, `sudo sh scripts/install.sh --install` copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
 4. Install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Record `independent_stop_verified` as true only after physical verification. Keep both remaining flags false. Files must be root-owned and private.
 5. For the input-only proof, run `sudo qidi-child-lock poc`. The stock image remains visible. The grab lasts **at most ten seconds by design**, including preparation and drain. No autostart is involved. Keep hands away during transitions. Confirm a harmless test contact is suppressed, normal input resumes, and termination with Ctrl+C releases ownership. Verify on a benign screen that no residual action occurs. Confirm protocol B coordinates against known pixel positions, including edges and center. Record the measured affine `matrix` and only then set `input_verified` to true.
 6. Enter the candidate `plane` ID printed by preflight. Run `sudo qidi-child-lock display-test`. This separate bounded test displays the keypad and captures touches without accepting a PIN. Check visibility, colors, coverage, stock updates behind it and automatic restoration. On a supervised bench verify recovery on process death, including last-close behavior, before marking `overlay_verified` true. If cleanup, visibility or emergency access is uncertain, remove the extension.
 7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and independent stop access again after release.
+
+### Trial results
+
+For both `poc` and `display-test`, check the exit status immediately after the command. Only zero indicates normal completion. Physical observations are still required.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Trial completed and returned control normally. |
+| 1 | Refused or failed, including loss of safety clearance. |
+| 124 | The soft deadline expired before a clean release, for example with a finger still down. |
+| 130 | The operator cancelled the trial, including during startup. |
+
+The independent ten-second alarm can terminate a stalled process by signal. Treat any signal exit as a failed trial. Keep the extension disabled after any incomplete test.
 
 ## Operation after qualification
 

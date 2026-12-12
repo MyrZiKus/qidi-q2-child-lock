@@ -49,9 +49,16 @@ def control(cmd):
 def execute(args):
     cmd = args[0]
     if cmd in ("poc", "display-test", "daemon", "probe"):
-        from .runtime import run
+        from .runtime import TrialCancelled, TrialTimeout, run
 
-        run(cmd)
+        try:
+            run(cmd)
+        except TrialCancelled:
+            logging.warning("Trial cancelled")
+            return 130
+        except TrialTimeout:
+            logging.warning("Trial timed out before normal release")
+            return 124
         return 0
     if cmd in ("lock", "unlock", "status"):
         if cmd == "status":

@@ -114,28 +114,46 @@ def serve(manager, profile, stopping):
             time.sleep(0.02)
 
 
+class TrialCancelled(RuntimeError):
+    """The operator stopped the trial."""
+
+
+class TrialTimeout(RuntimeError):
+    """The trial did not return control before its soft deadline."""
+
+
 def trial(manager, stopping):
-    # A default SIGALRM is a last resort if the event loop stalls.
+    def check(deadline=None):
+        if stopping():
+            raise TrialCancelled
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TrialTimeout
+
+    check()
     time.sleep(0.30)
-    if stopping():
-        return
+    check()
+    # SIGALRM remains a last resort if the event loop stalls.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL, 10)
     deadline = time.monotonic() + 9.9
     try:
-        if not manager.lock(test=True):
+        acquired = manager.lock(test=True)
+        check(deadline)
+        if not acquired:
             raise ValueError("Trial refused")
         while manager.state != "open":
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or stopping():
-                break
-            if remaining <= 0.4 and manager.state == "test":
+            check(deadline)
+            if deadline - time.monotonic() <= 0.4 and manager.state == "test":
                 manager.unlock()
             manager.step()
-            time.sleep(0.01)
+            if manager.state != "open":
+                time.sleep(0.01)
     finally:
-        manager.close()
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        try:
+            manager.close()
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    check(deadline)
 
 
 def run(stage):
