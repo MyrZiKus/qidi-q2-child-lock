@@ -2,7 +2,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A four-digit keypad covers the stock interface while the printer is cold and idle. The intended use is preventing accidental taps by children. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Hardware status · unverified.** No printer has been tested by this project. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+**Hardware status · unverified.** No on-device grab or display test has been performed. Firmware serving object queries at one-second intervals cannot meet this build’s 650 ms renewal deadline. Keep the extension disabled on such systems. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
 ![480 by 272 software render with two masked digits](preview.png)
 

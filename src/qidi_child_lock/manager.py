@@ -47,11 +47,10 @@ class Manager:
         if self.clock() - self.guard.last >= MAX_AGE:
             raise TimeoutError("Input permission expired")
 
-    def permitted(self):
-        if not self.guard.check(renew=self.state != "open"):
+    def renew(self):
+        if not self.guard.check(renew=True):
             return False
-        if self.state != "open":
-            self.touch.renew(self.guard.last)
+        self.touch.renew(self.guard.last)
         self.next_check = self.clock() + POLL
         return True
 
@@ -60,8 +59,13 @@ class Manager:
             self.state != "open"
             or (not test and not self.cfg["digest"])
             or self.clock() - self.activity < QUIET
-            or not self.permitted()
+            or not self.guard.check()
         ):
+            return False
+        # A request just before a slow firmware tick can look fast. Prove a
+        # renewal within both deadlines before touching DRM or grabbing input.
+        if not self.guard.check(renew=True):
+            logging.warning("Lock refused: no timely second safe sample")
             return False
         try:
             if self.overlay:
@@ -84,7 +88,7 @@ class Manager:
             self.testing = test
             self.state = "test" if test else "locked"
             self.activity = self.clock()
-            if not self.permitted():
+            if not self.renew():
                 self.close()
                 return False
             logging.info("Touch captured")
@@ -131,7 +135,7 @@ class Manager:
     def _step(self):
         now = self.clock()
         if self.state != "open":
-            if now - self.guard.last > MAX_AGE or (now >= self.next_check and not self.permitted()):
+            if now - self.guard.last > MAX_AGE or (now >= self.next_check and not self.renew()):
                 if self.testing:
                     raise RuntimeError("Trial lost safety clearance")
                 self.close()

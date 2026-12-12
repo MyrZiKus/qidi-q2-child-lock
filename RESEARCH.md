@@ -1,6 +1,6 @@
 # QIDI Q2 input and display research
 
-Reviewed 2026-12-12. This is a source review and offline engineering study. No connection to a printer, live input recording, or hardware qualification was performed. Different Q2 revisions have different software layouts.
+Reviewed 2026-12-12. The initial source review was followed by read-only metadata and timing checks. No live touch recording, input capture, display intervention or hardware qualification was performed. Different Q2 revisions have different software layouts.
 
 ## What the sources establish
 
@@ -22,6 +22,12 @@ No supported stock touch lock API was identified in the reviewed material. This 
 ## Additional offline check for [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2)
 
 On 2026-12-12 a local archived NA client was checked for text identifiers. It contains distinct `printer.emergency_stop`, `printer.print.cancel`, `printer.print.pause` and `printer.print.resume` identifiers and `sure_to_cancel_print`. A limited search for child-lock and screen-lock identifiers found no direct match. This does not establish a callable stock lock, the actual control layout, which actions require confirmation or the accessibility of any emergency control. No dynamic tracing or printer connection took place. Never equate ordinary job cancellation with emergency stopping. See [qualification gates](QUALIFICATION.md).
+
+## Stock STOP and query timing
+
+The [vendor home screen](https://wiki.qidi3d.com/q2/main_menu.png) shows an immediate STOP control on the touchscreen. [Screen Off](https://wiki.qidi3d.com/q2/screen_off.png) documents a timeout only. Neither illustration establishes the layout of every printing screen or how a wake-up tap is handled. Exclusive capture would suppress any STOP tap routed through the captured device. Do not mask, delay or require a PIN for this control.
+
+The [Q2 firmware extract](https://github.com/f0rn4x/qidi-q2-firmware/blob/36039dc31e33dc429131f253d79706e59335821f/rootfs/home/qidi/klipper/klippy/webhooks.py#L460-L564) queues object queries and uses a one-second refresh interval while subscriptions are active. A recent timestamp in a single fast reply cannot demonstrate the ability to renew within 650 ms. Treat that cadence as incompatible. Do not alter the vendor timer or relax safety deadlines to force activation.
 
 ## Decision
 

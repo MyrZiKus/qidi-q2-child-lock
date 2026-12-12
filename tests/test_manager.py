@@ -137,10 +137,47 @@ def test_multiple_contacts(manager):
     assert not manager.pin
 
 
-def test_wrong_plane_or_post_grab_change(manager):
-    manager.guard.check = Mock(side_effect=[True, False])
+@pytest.mark.parametrize("route", ["manual", "auto", "poc", "display-test"])
+def test_slow_stream_never_grabs_after_one_lucky_reply(manager, sample, clock, route):
+    # The first GET happened to arrive just before a one-second firmware tick.
+    # Replay rounded timing with synthetic cold-idle status.
+    def fetch():
+        clock.return_value += next(delays)
+        sample["eventtime"] = clock() - 0.05
+        return sample
+
+    delays = iter([0.06, 1.0])
+    manager.guard.fetch = fetch
+    if route == "auto":
+        manager.cfg["auto"] = True
+        clock.return_value += 60
+        manager.step()
+    else:
+        if route == "poc":
+            manager.overlay = None
+        assert not manager.lock(test=route != "manual")
+    assert manager.state == "open"
+    manager.touch.grab.assert_not_called()
+    if manager.overlay:
+        manager.overlay.prepare.assert_not_called()
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_safety_changes_during_acquisition(manager, sample, when):
+    previous = manager.guard.fetch
+
+    def changed():
+        sample["status"]["print_stats"]["state"] = "printing"
+        return previous()
+
+    calls = iter([previous] + ([previous] if when == "after" else []) + [changed])
+    manager.guard.fetch = lambda: next(calls)()
     assert not manager.lock()
-    manager.touch.release.assert_called_once()
+    if when == "before":
+        manager.touch.grab.assert_not_called()
+    else:
+        manager.touch.grab.assert_called_once()
+        manager.touch.release.assert_called_once()
 
 
 def test_test_no_ui(manager):

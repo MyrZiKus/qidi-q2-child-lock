@@ -2,7 +2,7 @@
 
 2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
 
-**Decision — retain cold-idle-only eligibility.** The product goal includes preventing accidental touches during print jobs. This revision only simulates the proposed job view on a desktop. The daemon has no setting to override the active-state gate. No Q2 was accessed or modified during development.
+**Decision — retain cold-idle-only eligibility.** The product goal includes preventing accidental touches during print jobs. This revision only simulates the proposed job view on a desktop. The daemon has no setting to override the active-state gate. A later read-only check identified an incompatible query cadence. The extension has not been installed or run on a Q2.
 
 ## Hazards and design options
 
@@ -46,6 +46,12 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 - `tests/test_owner.py` uses real Linux processes, sockets and timers. A temporary file lock stands in for evdev. During deliberate stalls, the test observed descriptor release by 683 ms for presentation, 679 ms for removal, 671 ms for rendering and 669 ms for PIN verification. These observations include the parent's wait for child exit. They are individual observations on the development host. A clean archive rerun passed the same 141 tests and observed 672, 690, 686 and 667 ms respectively. The worst observation across these two runs was 690 ms.
 - Fake clocks and status objects cover stale work, pauses, printing, heating, hot cooldown, telemetry loss and draining. Other tests cover process termination, startup cancellation, contact-at-deadline and configuration failure. No heater, motor, real display, kernel touchscreen or real emergency control was exercised.
 - An isolated staging run checked the installed launcher, systemd unit syntax, rollback, collision refusal and removal using temporary destinations and simulated privilege, service control and preflight. It did not start a system service. The desktop preview was also exercised with five synthetic scenes on Windows.
+
+## Follow-up on query timing
+
+On 2026-12-12, a read-only check on one Q2 running 01.01.02.01 found that consecutive loopback status samples were approximately one second apart. Even when the data is recent on arrival, a 650 ms permission cannot be renewed under these conditions. This observation does not establish timing on any other build. No firmware or service settings were changed.
+
+The software now requires a successful renewal before display preparation or touch capture. A synthetic cold-idle test pairs a favorable first response with a one-second wait. It checks refusal on manual, automatic, input-only and display-test paths. Separate cases check state changes before and after the grab. The updated Linux suite passed 146 tests using the commands above. Timing thresholds are unchanged. Keep this configuration disabled.
 
 ## Physical work still blocked
 
