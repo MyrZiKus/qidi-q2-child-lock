@@ -1,13 +1,16 @@
 [Unit]
-Description=Experimental idle-only Q2 touch guard
+Description=Experimental Q2 touchscreen guard
 After=moonraker.service qidi-client.service
 ConditionPathExists=/etc/qidi-child-lock/profile.json
 ConditionPathExists=/etc/qidi-child-lock/config.json
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
 ExecStart=/usr/local/bin/qidi-child-lock daemon
 Restart=no
+KillMode=mixed
+TimeoutStartSec=10s
 WatchdogSec=2s
 WatchdogSignal=SIGKILL
 TimeoutStopSec=2s

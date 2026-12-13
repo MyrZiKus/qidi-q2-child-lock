@@ -9,12 +9,15 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from . import config, display, touch
 from .manager import Manager
-from .safety import Guard
+from .owner import InputOwner
+from .safety import Guard, LocalLease, TrialGuard
+from .status import Feed
+from .stop import StopButton
 
 SOCKET = "/run/qidi-child-lock/control"
 
@@ -56,12 +59,20 @@ def request(manager, cmd):
     return manager.state.encode("ascii")
 
 
-def notify():
+def notify(message=b"WATCHDOG=1"):
     path = os.environ.get("NOTIFY_SOCKET")
     if path:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.settimeout(0.05)
-            sock.sendto(b"WATCHDOG=1", "\0" + path[1:] if path.startswith("@") else path)
+            sock.sendto(message, "\0" + path[1:] if path.startswith("@") else path)
+
+
+def revalidate(profile, stage):
+    current = config.read(config.PROFILE)
+    if current != profile:
+        raise ValueError("Profile changed")
+    # JSON 1 compares equal to True. Validate types even when values compare equal.
+    config.profile(current, profile["firmware"], stage)
 
 
 def serve(manager, profile, stopping):
@@ -70,14 +81,14 @@ def serve(manager, profile, stopping):
         server.bind(SOCKET)
         server.listen(4)
         server.settimeout(0.03)
+        notify(b"READY=1")
         heartbeat = 0
         while not stopping():
             now = time.monotonic()
             if now >= heartbeat:
                 notify()
                 heartbeat = now + 0.4
-                if config.read(config.PROFILE) != profile:
-                    raise ValueError("Profile changed")
+                revalidate(profile, "daemon")
                 cfg = config.validate(config.read(config.CONFIG))
                 if cfg != manager.cfg:
                     manager.unlock()
@@ -95,10 +106,7 @@ def serve(manager, profile, stopping):
                     continue
                 if stopping():
                     break
-                if cmd == b"lock" and config.read(config.CONFIG) != manager.cfg:
-                    reply = b"refused"
-                else:
-                    reply = request(manager, cmd)
+                reply = request(manager, cmd)
                 try:
                     client.sendall(reply)
                 except OSError:
@@ -110,28 +118,64 @@ def serve(manager, profile, stopping):
             time.sleep(0.02)
 
 
+class TrialCancelled(RuntimeError):
+    """The operator stopped the trial."""
+
+
+class TrialTimeout(RuntimeError):
+    """The trial did not return control before its soft deadline."""
+
+
+def await_cold(guard, stopping):
+    deadline = time.monotonic() + guard.PREFLIGHT
+    while True:
+        if stopping():
+            raise TrialCancelled
+        if time.monotonic() >= deadline:
+            raise TrialTimeout
+        if guard.ready.wait(0.04):
+            if not guard.permitted(initial=True):
+                raise ValueError("No current cold-idle clearance")
+            return
+
+
 def trial(manager, stopping):
-    # A default SIGALRM is a last resort if the event loop stalls.
+    def check(deadline=None):
+        if stopping():
+            raise TrialCancelled
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TrialTimeout
+
+    check()
     time.sleep(0.30)
-    if stopping():
-        return
+    check()
+    if isinstance(manager.guard, TrialGuard):
+        await_cold(manager.guard, stopping)
+        check()
+    # SIGALRM remains a last resort if the event loop stalls.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL, 10)
     deadline = time.monotonic() + 9.9
     try:
-        if not manager.lock(test=True):
+        acquired = manager.lock(test=True)
+        check(deadline)
+        if not acquired:
             raise ValueError("Trial refused")
         while manager.state != "open":
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or stopping():
-                break
-            if remaining <= 0.4 and manager.state == "test":
+            check(deadline)
+            if isinstance(manager.guard, TrialGuard) and not manager.guard.permitted():
+                raise RuntimeError("Trial lost cold-idle clearance")
+            if deadline - time.monotonic() <= 0.4 and manager.state == "test":
                 manager.unlock()
             manager.step()
-            time.sleep(0.01)
+            if manager.state != "open":
+                time.sleep(0.01)
     finally:
-        manager.close()
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        try:
+            manager.close()
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    check(deadline)
 
 
 def run(stage):
@@ -145,12 +189,10 @@ def run(stage):
         signal.signal(sig, stop)
     version = platform_check()
     if stage == "probe":
-        with closing(touch.Touch()) as device, open(display.card(), "rb", buffering=0) as card:
+        with closing(touch.Touch()) as device:
             print("Touch", device.path)
-            crtc, planes = display.resources(card.fileno())
-            print("CRTC", crtc, "free XR24 overlays", planes)
-            if not planes:
-                raise ValueError("No compatible overlay")
+            crtc, planes, kind = display.probe()
+            print("CRTC", crtc, "free XR24", kind, planes)
         return
     mutex = os.open(config.ROOT, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -159,8 +201,36 @@ def run(stage):
         daemon = stage == "daemon"
         cfg = config.validate(config.read(config.CONFIG)) if daemon else config.DEFAULT
         overlay = None if stage == "poc" else display.Overlay(profile["plane"])
-        with closing(touch.Touch()) as device:
-            manager = Manager(device, overlay, Guard(), cfg, profile.get("matrix"))
+        continuous = daemon and profile.get("mode") == "continuous"
+        if continuous or stage == "local-test":
+            policy = LocalLease()
+        elif daemon:
+            policy = Guard()
+        else:
+            policy = TrialGuard()
+        reader = Feed() if continuous else nullcontext()
+        bench = policy if isinstance(policy, TrialGuard) else nullcontext()
+        with closing(InputOwner()) as device, reader as feed, bench:
+
+            def authorize(active_config):
+                # Requests, timeouts and trials share the same last pre-grab check.
+                revalidate(profile, stage)
+                if isinstance(policy, TrialGuard) and not policy.permitted(initial=True):
+                    return False
+                if daemon and config.validate(config.read(config.CONFIG)) != active_config:
+                    return False
+                return not stopping
+
+            manager = Manager(
+                device,
+                overlay,
+                policy,
+                cfg,
+                profile.get("matrix"),
+                authorize=authorize,
+                feed=feed,
+                stop=StopButton() if daemon and profile.get("stop_button") is True else None,
+            )
             try:
                 if daemon:
                     serve(manager, profile, lambda: stopping)

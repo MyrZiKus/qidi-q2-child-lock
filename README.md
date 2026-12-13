@@ -1,18 +1,29 @@
 # QIDI Q2 Child Lock
 
-Experimental, offline touchscreen guard for the QIDI Q2. A four-digit keypad covers the stock interface while the printer is cold and idle. The intended use is preventing accidental taps by children. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
+Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Hardware status · unverified.** No printer has been tested by this project. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+**Current implementation · experimental.** Supervised cold-idle trials on one Q2 demonstrated touch capture, PIN release and the overlay STOP. The continuous service was also started on that printer while the machine was stationary, with the owner accepting the overlay STOP. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation and the example profiles leave the lock disabled.
 
-![480 by 272 software render with two masked digits](preview.png)
+## Choose the screen
+
+Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the left column keeps the current status, progress and temperatures visible when available. **Сброс** clears all entered digits. The backspace icon removes one digit. [Artwork and rebuild instructions](ARCHITECTURE.md#panel-artwork).
+
+| Standard · default | With STOP · opt in |
+|---|---|
+| ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
+| The lock icon opens PIN entry. No printer commands. | Hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
+
+**[Windows, macOS and Linux installation guide](INSTALL.md)** · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
+
+Both editions run on Q2 Linux. The desktop launchers provide an offline preview, diagnosis, compatibility check, inactive installation and removal. Start the launcher without arguments for the menu. Installing does not lock the printer. **Neither edition is qualified for unattended use.**
 
 [Research and sources](RESEARCH.md) · [Architecture and failure modes](ARCHITECTURE.md) · [MIT license](LICENSE)
 
 ## Safety first
 
-The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. Only consider activation with an independently verified, immediately accessible emergency stop that works without the display, software and network. If that is unavailable, stop after read-only diagnosis.
+The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. The standard profile requires verified stock emergency routing. The [continuous STOP profile](#continuous-mode-and-hardware-limits) uses the overlay's button with explicit owner approval.
 
-No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The software refuses known active, hot, stale and unknown states. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
+Run the bounded hardware trials on a supervised, cold, idle machine with remote starts prevented and a second administrative session available for recovery. The default policy and cold trials refuse known active, hot, stale and unknown states. The offline trial cannot check printer state and is restricted to fully qualified continuous profiles. Polling cannot eliminate the race with a remote start. After a bench trial, stop the guard and verify the stock panel before starting a job.
 
 ## Try it without hardware
 
@@ -26,7 +37,33 @@ python -m pytest -q
 for file in scripts/*; do sh -n "$file" || exit 1; done
 ```
 
-Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The installed software uses only the Python standard library.
+Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The desktop tests also run separately with `python -m pytest desktop -q`. The installed software uses only the Python standard library.
+
+### Interactive preview on a PC
+
+Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **Нет данных** (no data) and **Ошибка** (fault). A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
+
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Показать кнопку «Стоп»** (simulated STOP) or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
+
+![Proposed printing view using simulated values](demo/printing.png)
+
+[Idle](demo/idle.png) · [Keypad during printing](demo/keypad.png) · [Finished](demo/finished.png)
+
+### Test action filtering on a PC
+
+Run `python demo/preview.pyw --panel` for the offline panel prototype. Select **Finished**, press **Unload** and verify that it is blocked. Try **STOP** before and during PIN entry. The simulated host receives STOP directly. Enter the temporary demo PIN shown in this window. After the last contact clears, **Unload** should be allowed. Press **Lock now** or wait 60 seconds after the last accepted action. No printer connection or real commands are involved.
+
+This mode demonstrates [action filtering](ARCHITECTURE.md#cooperative-panel). It needs a UI that can call the filter before ordinary actions. No supported adapter was identified for the observed stock Q2 client. Installing the module alone leaves the stock UI unchanged.
+
+## Continuous mode and hardware limits
+
+The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **Нет данных** replaces invalid or expired readings. **Ошибка** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
+
+With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
+
+The default profiles require verified routing of the stock emergency action. Continuous mode also checks active-state validation. The overlay's exclusive grab covers the stock interface. See the [failure audit and test record](QUALIFICATION.md).
+
+For a specific printer, its owner can explicitly accept the overlay's two-second STOP as the stop control while locked. Set `allow_continuous_with_panel_stop` only on a continuous daemon profile with `stop_button` enabled, after on-device verification of the overlay STOP. This experimental option allows use before full active-state qualification. The firmware, touch calibration and overlay checks still apply. The standalone trials have no overlay STOP and retain their original checks.
 
 ## Read-only diagnosis
 
@@ -40,15 +77,33 @@ This reads local package, kernel, OS, input, framebuffer, selected process and s
 
 ## Physical qualification checklist
 
-Every item below requires separate on-device work. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
+This checklist covers stock emergency routing. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
 
-1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify emergency access independently. Record the original service state. Keep a trusted offline copy of this checkout for removal.
-2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display and available XR24 overlays without grabbing or painting. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
-3. Only after preflight passes, `sudo sh scripts/install.sh --install` copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
-4. Install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Record `independent_stop_verified` as true only after physical verification. Keep both remaining flags false. Files must be root-owned and private.
+1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify that stock emergency controls remain reachable during capture. Record the original service state. Keep a trusted offline copy of this checkout for removal.
+2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display, a compatible XR24 plane and DRM object access without grabbing or painting. If no free legacy overlay is available, a single free cursor plane above the primary must pass an atomic TEST_ONLY request with a private 480×272 framebuffer. This does not switch the visible image. An unsupported or denied GET_LEASE check stops preflight. The runtime repeats the check on its own display descriptor before grabbing. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
+3. Only after preflight passes, `sudo sh scripts/install.sh --install` (standard) or `sudo sh scripts/install.sh --install-with-stop` (STOP preset) copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
+4. The STOP installation already includes an unqualified profile. For the standard installation only, install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Use a fresh profile for 0.2.0a4. Unknown fields from earlier profiles cause validation to fail. Leave `emergency_route_verified` false unless physical evidence confirms that the lock preserves immediate access to the stock emergency controls. The observed Q2 fails this condition. Leave all other verification flags false and retain the cold-idle policy. Files must be root-owned and private.
 5. For the input-only proof, run `sudo qidi-child-lock poc`. The stock image remains visible. The grab lasts **at most ten seconds by design**, including preparation and drain. No autostart is involved. Keep hands away during transitions. Confirm a harmless test contact is suppressed, normal input resumes, and termination with Ctrl+C releases ownership. Verify on a benign screen that no residual action occurs. Confirm protocol B coordinates against known pixel positions, including edges and center. Record the measured affine `matrix` and only then set `input_verified` to true.
 6. Enter the candidate `plane` ID printed by preflight. Run `sudo qidi-child-lock display-test`. This separate bounded test displays the keypad and captures touches without accepting a PIN. Check visibility, colors, coverage, stock updates behind it and automatic restoration. On a supervised bench verify recovery on process death, including last-close behavior, before marking `overlay_verified` true. If cleanup, visibility or emergency access is uncertain, remove the extension.
-7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and independent stop access again after release.
+7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and emergency access again after release.
+
+### Trial results
+
+### Ten-second trial modes
+
+- `poc` and `display-test` wait up to four seconds for two independent cold-idle readings before the trial. A local timer renews the input lease. A background monitor aborts the trial on unsafe data, a failed request or a stale stream. One-second updates can now work. All hardware prerequisites still apply.
+- `local-test` is a standalone test of a previously qualified continuous profile. It displays the trial keypad and captures touches with no Moonraker requests. It has no way to detect job starts, heating or faults. Use only on a supervised cold, idle bench with remote starts prevented and verified emergency access. The 650 ms local input watchdog and ten-second process alarm remain active. This trial cannot qualify a new printer. It does not accept a PIN, send STOP or enable a service.
+
+For all three trials, check the exit status immediately after the command. Only zero indicates normal completion. Physical observations are still required.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Trial completed and returned control normally. |
+| 1 | Refused or failed, including loss of safety clearance. |
+| 124 | The soft deadline expired before a clean release, for example with a finger still down. |
+| 130 | The operator cancelled the trial, including during startup. |
+
+The independent ten-second alarm can terminate a stalled process by signal. Treat any signal exit as a failed trial. Keep the extension disabled after any incomplete test.
 
 ## Operation after qualification
 
@@ -61,7 +116,7 @@ sudo qidi-child-lock unlock
 sudo qidi-child-lock status
 ```
 
-Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The X key deletes one digit. CLEAR resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
+Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The backspace icon deletes one digit. **Сброс** resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
 
 | Command with sudo | Effect |
 |---|---|
@@ -72,7 +127,7 @@ Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the 
 | `systemctl disable --now qidi-child-lock.service` | Stop the extension and turn off boot startup. |
 | `journalctl -u qidi-child-lock.service -n 40` | Inspect recent service messages. |
 
-A timeout does not override the printer's idle state. Every lock requires fresh local Moonraker data, all three heaters below 40 °C with zero targets and power, and no active job or pause. See [the complete policy](ARCHITECTURE.md). A changed profile requires a fresh service start. Repeat qualification after firmware or hardware changes. Do not enable unattended use based on the software tests.
+In the default mode a timeout cannot override the printer's idle state. Every cold-idle lock requires fresh local Moonraker data, all three heaters below 40 °C with zero targets and power, and no active job or pause. See [the complete policy](ARCHITECTURE.md). A changed profile requires a fresh service start. Repeat qualification after firmware or hardware changes. Do not enable unattended use based on the software tests.
 
 ## Recovery and removal
 

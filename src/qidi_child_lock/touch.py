@@ -1,4 +1,4 @@
-"""Linux evdev protocol B, no injection. Only the manager owns this fd."""
+"""Linux evdev protocol B, no injection. Only the isolated input process grabs this fd."""
 
 import array
 import fcntl
@@ -10,6 +10,10 @@ EVENT = struct.Struct("@llHHi")
 GRAB = 0x40044590
 SLOT, X, Y, TRACK = 47, 53, 54, 57
 BTN_TOUCH = 330
+
+
+class ContactActive(Exception):
+    """Retry after another complete idle interval."""
 
 
 def discover(base=Path("/sys/class/input")):
@@ -34,6 +38,8 @@ class Frames:
         self.slot = slot
         self.xy = [list(pair) for pair in zip(xs, ys)]
         self.live = {}
+        self.started = set()
+        self.pressed = ()
         self.invalid = False
         self.origin = None
         self.end = None
@@ -41,6 +47,7 @@ class Frames:
         self.button = False
 
     def feed(self, kind, code, value):
+        self.pressed = ()
         self.partial = True
         if kind == 3:
             if code == SLOT:
@@ -51,12 +58,14 @@ class Frames:
                 self.xy[self.slot][code - X] = value
             elif code == TRACK:
                 if value == -1 and self.slot in self.live:
+                    self.started.discard(self.slot)
                     del self.live[self.slot]
                     self.end = tuple(self.xy[self.slot])
                 elif value >= 0 and self.slot not in self.live:
                     if self.live or self.end is not None:
                         self.invalid = True
                     self.live[self.slot] = value
+                    self.started.add(self.slot)
                 else:
                     raise ValueError("Bad tracking sequence")
         elif kind == 1 and code == BTN_TOUCH:
@@ -67,6 +76,8 @@ class Frames:
             if code != 0:
                 raise ValueError("Stream desynchronized")
             self.partial = False
+            self.pressed = tuple(tuple(self.xy[slot]) for slot in self.started)
+            self.started.clear()
             if self.live:
                 if self.origin is None:
                     self.origin = tuple(self.xy[next(iter(self.live))])
@@ -131,14 +142,16 @@ class Touch:
 
     def grab(self):
         if self.read() or not self.clear():
-            raise ValueError("Touch active")
+            raise ContactActive()
         fcntl.ioctl(self.fd, GRAB, 1)
         self.held = True
         try:
             slot = query(self.fd, 0x40 + SLOT, 6)[0]
             self.frames = Frames(slot, self.slots(X), self.slots(Y))
-            if not 0 <= slot < self.count or self.read() or not self.clear():
-                raise ValueError("Touch changed during acquisition")
+            if not 0 <= slot < self.count:
+                raise ValueError("Bad initial slot")
+            if self.read() or not self.clear():
+                raise ContactActive()
         except BaseException:
             self.release()
             raise

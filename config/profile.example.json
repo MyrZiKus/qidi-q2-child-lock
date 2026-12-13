@@ -1,8 +1,11 @@
 {
   "firmware": "UNVERIFIED",
+  "mode": "cold-idle",
+  "stop_button": false,
+  "emergency_route_verified": false,
+  "active_states_verified": false,
   "matrix": [1, 0, 0, 0, 1, 0],
   "plane": 0,
-  "independent_stop_verified": false,
   "input_verified": false,
   "overlay_verified": false
 }

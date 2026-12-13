@@ -1,95 +1,271 @@
-"""Original pixel keypad. The renderer never receives the PIN."""
+"""Fixed-size XR24 panel. The renderer never receives the PIN."""
 
-import math
+import base64
 import struct
+import zlib
+from dataclasses import dataclass
+from enum import Enum
+from functools import lru_cache
+
+from . import art
 
 W, H = 480, 272
+PIN_TIMEOUT = 15
+OPEN_PIN = (20, 16, 48, 48)
+STOP = (26, 201, 156, 48)
+STOP_SECONDS = 2.0
+STOP_STEPS = 32
 KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
 }
-FONT = dict(
-    zip(
-        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ<",
-        """
-0e11131519110e 040c040404040e 0e11010204081f 1e01010e01011e 02060a121f0202
-1f10101e01011e 0e10101e11110e 1f010204080808 0e11110e11110e 0e11110f01010e
-0e11111f111111 1e11111e11111e 0f10101010100f 1e11111111111e 1f10101e10101f
-1f10101e101010 0f10101311110f 1111111f111111 0e04040404040e 0702020212120c
-11121418141211 1010101010101f 111b1515111111 11191513111111 0e11111111110e
-1e11111e101010 0e11111115120d 1e11111e141211 0f10100e01011e 1f040404040404
-1111111111110e 11111111110a04 11111115151b11 11110a040a1111 11110a04040404
-1f01020408101f 00020408100402
-""".split(),
-    )
-)
 
 
-def hit(tap, matrix):
+class StopState(Enum):
+    READY = ""
+    SENDING = "SENDING"
+    ACK = "ACCEPTED"
+    FAILED = "NO ACK"
+    DEMO = "SIMULATED"
+
+
+class Notice(Enum):
+    UNAVAILABLE = "NO DATA"
+    FAULT = "FAULT"
+
+
+@dataclass(frozen=True)
+class JobView:
+    """Display-only values. Deliberately separate from safety authorization."""
+
+    state: str
+    percent: int
+    nozzle: int
+    bed: int
+    chamber: int
+
+    def __post_init__(self):
+        if self.state not in (
+            "PRINTING",
+            "PAUSED",
+            "HEATING",
+            "COOLING",
+            "FINISHED",
+            "IDLE",
+            "STANDBY",
+            "BUSY",
+        ):
+            raise ValueError("Invalid job state")
+        if type(self.percent) is not int or not 0 <= self.percent <= 100:
+            raise ValueError("Invalid progress")
+        if not all(type(v) is int and 0 <= v <= 999 for v in (self.nozzle, self.bed, self.chamber)):
+            raise ValueError("Invalid temperature")
+
+
+def edit_pin(pin, key):
+    if key == "C":
+        return ""
+    if key == "<":
+        return pin[:-1]
+    if key in "0123456789" and len(key) == 1 and len(pin) < 4:
+        return pin + key
+    return pin
+
+
+def contains(bounds, point):
+    left, top, w, h = bounds
+    x, y = point
+    return left <= x < left + w and top <= y < top + h
+
+
+class StopHold:
+    """Shared by the preview and the optional overlay, independent of transport."""
+
+    def __init__(self):
+        self.cancel()
+
+    def cancel(self):
+        self.started = None
+        self.progress = 0
+
+    def begin(self, point, now):
+        self.cancel()
+        if contains(STOP, point):
+            self.started = now
+            self.progress = 1
+
+    def move(self, point):
+        if not contains(STOP, point):
+            self.cancel()
+
+    def advance(self, now):
+        if self.started is None:
+            return False
+        elapsed = now - self.started
+        if elapsed >= STOP_SECONDS:
+            self.cancel()
+            return True
+        self.progress = 1 + int((STOP_STEPS - 1) * max(0, elapsed) / STOP_SECONDS)
+        return False
+
+
+def screen_point(point, matrix):
     a, b, c, d, e, f = matrix
+    x, y = point
+    return a * x + b * y + c, d * x + e * y + f
+
+
+def hit(tap, matrix, *, keypad=True):
 
     def key(point):
-        x, y = point
-        u, v = a * x + b * y + c, d * x + e * y + f
-        for label, (left, top, w, h) in KEYS.items():
-            if left <= u < left + w and top <= v < top + h:
+        u, v = screen_point(point, matrix)
+        if not keypad:
+            return "PIN" if contains(OPEN_PIN, (u, v)) else None
+        for label, bounds in KEYS.items():
+            if contains(bounds, (u, v)):
                 return label
 
     first, last = map(key, tap)
     return first if first == last else None
 
 
-def render(count=0, wrong=False, draining=False):
-    bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
-    pixels = bytearray(struct.pack("<I", bg) * (W * H))
+BG = 0x10151E
+INDEX = zlib.decompress(base64.b64decode(art.INDEX))
+PALETTE = zlib.decompress(base64.b64decode(art.PALETTE))
+PROGRESS = {"PRINTING", "PAUSED", "FINISHED"}
 
-    def rect(x, y, w, h, color, r=0):
-        line = struct.pack("<I", color) * w
-        for j in range(h):
-            dy = max(r - j - 0.5, j - (h - r) + 0.5, 0)
-            cut = round(r - math.sqrt(r * r - dy * dy))
-            start = ((y + j) * W + x + cut) * 4
-            size = (w - 2 * cut) * 4
-            pixels[start : start + size] = line[:size]
 
-    def text(label, cx, y, color, scale=2):
-        x = cx - (len(label) * 6 - 1) * scale // 2
-        for char in label:
-            if char != " ":
-                for j, mask in enumerate(bytes.fromhex(FONT[char])):
-                    for k in range(5):
-                        if mask & (16 >> k):
-                            rect(x + k * scale, y + j * scale, scale, scale, color)
-            x += 6 * scale
-
-    rect(12, 12, 184, 248, 0x182737, 12)
-    rect(87, 43, 34, 41, accent, 16)
-    rect(93, 49, 22, 32, 0x182737, 11)
-    rect(79, 64, 50, 37, accent, 6)
-    rect(99, 74, 10, 10, bg, 5)
-    rect(102, 79, 4, 12, bg)
-    text("CHILD LOCK", 104, 119, white)
-    for i in range(4):
-        rect(57 + 26 * i, 157, 16, 16, accent if i < count else 0x50687C, 8)
-    if draining:
-        text("LIFT FINGERS", 104, 207, accent)
-    elif wrong:
-        text("WRONG PIN", 104, 207, 0xFF897C)
-    else:
-        text("ENTER PIN", 104, 207, accent)
-    for key, (x, y, w, h) in KEYS.items():
-        digit = key.isdigit()
-        rect(x, y, w, h, panel if digit else 0x15384C, 9)
-        if key == "<":
-            rect(x + 23, y + 17, 35, 23, accent, 4)
-            rect(x + 26, y + 20, 29, 17, 0x15384C, 2)
-            text("X", x + 40, y + 21, accent)
-        else:
-            text(
-                key if digit else "CLEAR",
-                x + 40,
-                y + (14 if digit else 21),
-                white if digit else accent,
-                4 if digit else 2,
-            )
+@lru_cache(maxsize=96)
+def bitmap(name):
+    """Expand just the requested tiles to the display's little-endian XR24 layout."""
+    w, h, start = art.TILES[name]
+    mask = INDEX[start : start + w * h]
+    pixels = bytearray(w * h * 4)
+    for channel in range(3):
+        pixels[channel::4] = mask.translate(PALETTE[2 - channel :: 3])
     return bytes(pixels)
+
+
+class Frame:
+    def __init__(self):
+        self.pixels = bytearray(struct.pack("<I", BG) * (W * H))
+
+    def tile(self, name, x, cy, *, center=False):
+        width, height, _ = art.TILES[name]
+        if center:
+            x -= width // 2
+        y = cy - height // 2
+        if not (0 <= x <= W - width and 0 <= y <= H - height):
+            raise ValueError(f"Outside panel: {name}")
+        src = bitmap(name)
+        stride = width * 4
+        dest = (y * W + x) * 4
+        for offset in range(0, len(src), stride):
+            self.pixels[dest : dest + stride] = src[offset : offset + stride]
+            dest += 4 * W
+
+    def bar(self, x, y, w, h, color):
+        line = struct.pack("<I", color) * w
+        for row in range(y, y + h):
+            offset = (row * W + x) * 4
+            self.pixels[offset : offset + len(line)] = line
+
+    def number(self, value, face, right, cy, center=False):
+        names = [face + c for c in str(value)]
+        names.append(face + ("°C" if face in ("temp", "mini") else "%"))
+        if center:
+            right += sum(art.TILES[name][0] for name in names) // 2
+        for name in reversed(names):
+            right -= art.TILES[name][0]
+            self.tile(name, right, cy)
+
+    def progress(self, job, x, y, w, h):
+        self.bar(x, y, w, h, 0x344256)
+        fill = round(w * job.percent / 100)
+        color = {"PAUSED": 0xFFBA76, "FINISHED": 0x61DFBD}.get(job.state, 0x65B6FF)
+        self.bar(x, y, fill, h, color)
+
+    def status(self, job, stop, unlocked):
+        if unlocked:
+            self.tile("open", 240, 123, center=True)
+            return
+        self.tile("header", 20, 39)
+        self.bar(26, 65, 428, 1, 0x293443)
+        if not isinstance(job, JobView):
+            state = job.name if job else "IDLE"
+            self.tile("empty-" + state, 240, 129 if stop else 155, center=True)
+            return
+        y = 90 if stop else 106
+        self.tile("status-" + job.state, 26, y)
+        if job.state in PROGRESS:
+            self.number(job.percent, "large", 453, y)
+            self.progress(job, 26, 114 if stop else 139, 428, 6)
+        for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
+            x = 26 + 146 * i
+            cy = 161 if stop else 201
+            self.tile("card" + str(i), x, cy)
+            self.number(value, "temp", x + 68, cy + 11, center=True)
+
+    def keypad(self, job, stop, count, prompt):
+        self.tile("short-panel" if stop else "panel", 12, 102 if stop else 136)
+        if isinstance(job, JobView):
+            top = 32 if stop else 42
+            self.tile("compact-" + job.state, 104, top, center=True)
+            if job.state in PROGRESS:
+                self.progress(job, 28, top + 22, 98, 5)
+                self.number(job.percent, "tiny", 182, top + 24)
+            else:
+                self.bar(29, top + 23, 150, 1, 0x344256)
+            for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
+                cy = top + (49 + 22 * i if stop else 55 + 28 * i)
+                self.tile("row" + str(i), 26, cy)
+                self.number(value, "mini", 182, cy)
+        else:
+            self.tile("lock", 104, 58 if stop else 84, center=True)
+            self.tile(
+                "compact-" + (job.name if job else "IDLE"), 104, 110 if stop else 136, center=True
+            )
+        self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
+        self.tile("pin-" + prompt, 104, 177 if stop else 226, center=True)
+        for key, (x, y, _, h) in KEYS.items():
+            self.tile("key" + key, x, y + h // 2)
+
+    def stop_control(self, stop, hold, keypad):
+        x, y, _, h = STOP
+        self.tile("stop", x, y + h // 2)
+        self.tile("ring" + str(hold), x + 8, y + h // 2)
+        if not keypad:
+            label = "feedback-" + stop.name if stop.value else "hint"
+            self.tile(label, 325, y + h // 2, center=True)
+
+
+def render(
+    count=0,
+    wrong=False,
+    draining=False,
+    *,
+    job=None,
+    keypad=True,
+    checking=False,
+    unlocked=False,
+    stop=None,
+    hold=0,
+):
+    frame = Frame()
+    if keypad:
+        if draining:
+            prompt = "LIFT"
+        elif checking:
+            prompt = "CHECK"
+        elif wrong:
+            prompt = "WRONG"
+        elif stop and stop.value:
+            prompt = stop.name
+        else:
+            prompt = "PIN"
+        frame.keypad(job, stop, count, prompt)
+    else:
+        frame.status(job, stop, unlocked)
+    if stop:
+        frame.stop_control(stop, hold, keypad or unlocked)
+    return bytes(frame.pixels)

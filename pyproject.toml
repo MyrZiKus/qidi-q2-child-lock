@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qidi-q2-child-lock"
-version = "0.1.0"
-description = "Experimental idle-only local touchscreen guard for QIDI Q2"
+version = "0.2.0a7"
+description = "Experimental local touchscreen guard for QIDI Q2"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
 dependencies = []
@@ -18,10 +18,11 @@ qidi-child-lock = "qidi_child_lock.cli:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-testpaths = ["tests"]
+testpaths = ["tests","desktop"]
 
 [tool.ruff]
 target-version = "py39"
+extend-include = ["*.pyw"]
 line-length = 100
 
 [tool.ruff.lint]

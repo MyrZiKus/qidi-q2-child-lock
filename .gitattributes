@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.png binary
+src/qidi_child_lock/art.py linguist-generated=true
+*.cmd text eol=crlf
+*.command text eol=lf

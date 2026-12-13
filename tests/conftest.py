@@ -8,6 +8,17 @@ from qidi_child_lock.safety import HEATERS, Guard
 
 
 @pytest.fixture
+def finish_pin():
+    def wait(m):
+        assert m.checking is not None
+        m.checking.worker.join(2)
+        m.poll_pin()
+        assert m.checking is None
+
+    return wait
+
+
+@pytest.fixture
 def clock():
     return Mock(return_value=100.0)
 
