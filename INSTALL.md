@@ -12,7 +12,7 @@ The lock screen and its desktop preview are in Russian. The installer menus are 
 | ![PIN entry](demo/keypad.png) | ![PIN entry with STOP](demo/stop-keypad.png) |
 | Small lock at top left. No command to stop the printer. | Hold the lower-left STOP for two seconds, including during PIN entry. |
 
-The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can still trigger it by holding for two seconds. There is no additional confirmation or PIN. The two-second delay applies only to this optional software control. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver. Exclusive capture suppresses stock touchscreen actions. **If stock emergency controls cannot be reached during capture, use only preview and diagnosis.** Starting with 0.2.0a4, the driver requires a fresh profile and rejects obsolete fields. See [qualification limits](QUALIFICATION.md).
+The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can still trigger it by holding for two seconds. There is no additional confirmation or PIN. The two-second delay applies only to this optional software control. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver, which suppresses stock touchscreen actions. The installer leaves the service disabled. For the owner-approved continuous profile with overlay STOP, see [continuous locking](README.md#continuous-mode-and-hardware-limits).
 
 ## 1. Prepare your computer
 

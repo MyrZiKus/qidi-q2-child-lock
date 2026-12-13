@@ -4,7 +4,7 @@
 
 The foreground manager owns DRM, PIN processing and the local input lease. The continuous status reader has no handle to the input owner. A dedicated [input process](src/qidi_child_lock/owner.py) opens the only guard-side evdev descriptor and communicates over a private Unix socket pair. It starts with a fresh interpreter, without inherited DRM or evdev descriptors. A directory lock prevents overlapping trials and daemon sessions. Only a local root client can use the Unix `SOCK_SEQPACKET` socket under `/run/qidi-child-lock`. It accepts `status`, `lock` and `unlock`. Config commands update a private file atomically. There is no network listener. The default variant only issues a fixed HTTP GET to loopback port 7125. The opt-in STOP variant adds one fixed POST on the same local port.
 
-The service needs device and configuration access. It runs as root under systemd with a read-only system view, private temporary directory, disabled core dumps and no automatic restart. It has no dependency that starts or stops another printer service. The watchdog receives a heartbeat from the event loop, with a two-second kill timeout under systemd. The separate ten-second trial uses a process alarm. Scheduling delays, uninterruptible kernel operations and broken device drivers can delay recovery.
+The service needs device and configuration access. It runs as root under systemd with a read-only system view, private temporary directory, disabled core dumps and no automatic restart. It has no dependency that starts or stops another printer service. Startup has a ten-second timeout. The daemon signals readiness after it opens its control socket, then sends event-loop heartbeats to the two-second systemd watchdog. The separate ten-second trial uses a process alarm. Scheduling delays, uninterruptible kernel operations and broken device drivers can delay recovery.
 
 ## Lifecycle
 
@@ -41,7 +41,7 @@ The stock Q2 client reads Goodix directly. This library cannot register itself w
 
 ## Continuous operation
 
-The service chooses a policy once after profile validation. An omitted mode selects `cold-idle`. The daemon and the isolated `local-test` trial accept `continuous`. Every capture mode checks firmware and preservation of emergency routing. Continuous operation also requires calibration, overlay verification and supervised active-state validation. A changed profile stops the session. No such setup has been demonstrated on the observed machine.
+The service chooses a policy once after profile validation. An omitted mode selects `cold-idle`. The daemon and the isolated `local-test` trial accept `continuous`. Capture always checks firmware. The default profile checks stock emergency routing, and continuous operation also checks calibration, overlay and active-state validation. An owner-approved `allow_continuous_with_panel_stop` profile requires both continuous daemon mode and the overlay STOP. It keeps the calibration and overlay checks and permits experimental operation before stock routing and active-state qualification. A changed profile stops the session.
 
 `LocalLease` timestamps the manager loop on the local monotonic clock. The separate evdev owner checks each timestamp using the same clock, including IPC delay. The loop renews about every 250 ms. A gap of 650 ms ends permission regardless of network activity. A live reader cannot extend an expired lease. With auto-lock enabled, the first acquisition waits for 250 ms of quiet and subsequent locks use the configured timeout.
 
@@ -67,7 +67,7 @@ All of the following must hold together.
 
 An inactivity timeout is only an eligibility threshold. The printer's own idle timer can be much longer. Failed automatic checks retry after five seconds. Never shorten printer safety timers to force a lock.
 
-A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. The operator must demonstrate that stock emergency controls remain immediately reachable without the PIN throughout capture. A software STOP rendered by the lock cannot establish this. The profile records the operator's attestation. Software cannot verify it. This limits deployment on stock hardware under the [revised product requirement](QUALIFICATION.md#product-requirement-revised-2026-12-13). Keep remote jobs and unattended operation out of bench tests. Neither variant sends G-code. The optional software STOP can put Klipper in shutdown.
+A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. An operator using the default profile must verify that stock emergency controls remain immediately reachable without the PIN throughout capture. The owner-approved continuous profile uses the overlay's STOP, which depends on the daemon and local Moonraker. Keep remote jobs and unattended operation out of bench tests. Neither variant sends G-code. The optional software STOP can put Klipper in shutdown.
 
 ## Optional software STOP
 

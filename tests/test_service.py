@@ -4,8 +4,8 @@ import json
 import multiprocessing as mp
 import os
 import signal
+import socket
 import time
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -34,7 +34,6 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
     monkeypatch.setattr(config, "read", lambda path: json.loads(path.read_text()))
     monkeypatch.setattr(runtime, "platform_check", lambda: "1.2")
     monkeypatch.setattr(runtime, "SOCKET", str(tmp_path / "control"))
-    monkeypatch.delenv("NOTIFY_SOCKET", raising=False)
     config.PROFILE.write_text(json.dumps(profile))
     config.CONFIG.write_text(json.dumps(cfg))
     ctx = mp.get_context("fork")
@@ -66,13 +65,17 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
             if reason in ("sigterm", "continuous"):
                 raise
 
+    notify_socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    notify_address = f"qidi-child-lock-test-{os.getpid()}"
+    notify_socket.bind("\0" + notify_address)
+    notify_socket.settimeout(3)
+    monkeypatch.setenv("NOTIFY_SOCKET", "@" + notify_address)
     proc = ctx.Process(target=child)
     proc.start()
     try:
-        until = time.monotonic() + 3
-        while not Path(runtime.SOCKET).exists() and time.monotonic() < until:
-            time.sleep(0.01)
+        assert notify_socket.recv(128) == b"READY=1"
         assert cli.control("status") == "open"
+        assert notify_socket.recv(128) == b"WATCHDOG=1"
         time.sleep(0.3)
         assert cli.control("lock") == "locked"
         assert held.is_set()
@@ -101,6 +104,7 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         assert proc.exitcode == 0
         assert released.is_set()
     finally:
+        notify_socket.close()
         if proc.is_alive():
             proc.kill()
             proc.join()

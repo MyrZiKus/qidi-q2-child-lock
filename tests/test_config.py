@@ -82,6 +82,32 @@ def test_stock_controls_required_before_capture(stage, button):
         config.profile(dict(profile, independent_stop_verified=False), "1.2", stage)
 
 
+def test_owner_opt_in_to_continuous_daemon_with_panel_stop():
+    profile = dict(
+        firmware="1.2",
+        mode="continuous",
+        stop_button=True,
+        allow_continuous_with_panel_stop=True,
+        emergency_route_verified=False,
+        active_states_verified=False,
+        plane=69,
+        matrix=[1, 0, 0, 0, 1, 0],
+        input_verified=True,
+        overlay_verified=True,
+    )
+    assert config.profile(profile, "1.2", "daemon") == profile
+    for stage in ("local-test", "poc", "display-test"):
+        with pytest.raises(ValueError, match="requires the continuous daemon"):
+            config.profile(profile, "1.2", stage)
+    for overrides in ({"stop_button": False}, {"mode": "cold-idle"}):
+        with pytest.raises(ValueError, match="requires the continuous daemon"):
+            config.profile({**profile, **overrides}, "1.2", "daemon")
+    with pytest.raises(ValueError, match="Invalid panel STOP opt-in"):
+        config.profile({**profile, "allow_continuous_with_panel_stop": 1}, "1.2", "daemon")
+    with pytest.raises(ValueError, match="Unverified touch or display"):
+        config.profile({**profile, "overlay_verified": False}, "1.2", "daemon")
+
+
 def test_no_argv(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["test", "set-pin", "0428"])
     assert cli.main() == 2

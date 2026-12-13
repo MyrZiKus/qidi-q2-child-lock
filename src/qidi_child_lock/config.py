@@ -76,6 +76,7 @@ PROFILE_FIELDS = {
     "firmware",
     "mode",
     "stop_button",
+    "allow_continuous_with_panel_stop",
     "emergency_route_verified",
     "active_states_verified",
     "matrix",
@@ -95,18 +96,26 @@ def profile(data, version, stage):
         or data.get("firmware") != version
     ):
         raise ValueError("Unverified firmware")
-    # Any exclusive grab can consume stock STOP touches, even on a cold machine.
-    if data.get("emergency_route_verified") is not True:
-        raise ValueError("Unverified access to stock emergency controls")
     mode = data.get("mode", "cold-idle")
     if type(data.get("stop_button", False)) is not bool:
         raise ValueError("Invalid stop button option")
+    allow_panel_stop = data.get("allow_continuous_with_panel_stop", False)
+    if type(allow_panel_stop) is not bool:
+        raise ValueError("Invalid panel STOP opt-in")
+    if allow_panel_stop and (
+        stage != "daemon" or mode != "continuous" or data.get("stop_button") is not True
+    ):
+        raise ValueError("Panel STOP opt-in requires the continuous daemon with STOP enabled")
+    # Exclusive grabs consume stock STOP touches. The opt-in selects the overlay STOP instead.
+    if not allow_panel_stop and data.get("emergency_route_verified") is not True:
+        raise ValueError("Unverified access to stock emergency controls")
     if mode not in ("cold-idle", "continuous"):
         raise ValueError("Unknown lock mode")
     if stage == "local-test" and mode != "continuous":
         raise ValueError("Local trial requires a qualified continuous profile")
     if mode == "continuous" and (
-        stage not in ("daemon", "local-test") or data.get("active_states_verified") is not True
+        stage not in ("daemon", "local-test")
+        or (not allow_panel_stop and data.get("active_states_verified") is not True)
     ):
         raise ValueError("Continuous operation has not been qualified")
     if stage == "poc":

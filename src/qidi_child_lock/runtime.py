@@ -59,12 +59,12 @@ def request(manager, cmd):
     return manager.state.encode("ascii")
 
 
-def notify():
+def notify(message=b"WATCHDOG=1"):
     path = os.environ.get("NOTIFY_SOCKET")
     if path:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.settimeout(0.05)
-            sock.sendto(b"WATCHDOG=1", "\0" + path[1:] if path.startswith("@") else path)
+            sock.sendto(message, "\0" + path[1:] if path.startswith("@") else path)
 
 
 def revalidate(profile, stage):
@@ -81,6 +81,7 @@ def serve(manager, profile, stopping):
         server.bind(SOCKET)
         server.listen(4)
         server.settimeout(0.03)
+        notify(b"READY=1")
         heartbeat = 0
         while not stopping():
             now = time.monotonic()

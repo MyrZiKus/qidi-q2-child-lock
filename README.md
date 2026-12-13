@@ -2,9 +2,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Product requirement.** [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) targets a stock Q2 without an additional physical emergency button. Existing emergency controls must remain accessible without entering the PIN.
-
-**Current implementation · unqualified.** Two supervised cold-idle trials on one Q2 demonstrated touch capture and release after a temporary PIN. A separate Linux fixture verified exclusive input routing on a virtual device. Continuous operation has only been exercised with simulated devices. The current driver captures the entire touchscreen. The profile must document that stock emergency controls remain accessible throughout capture. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+**Current implementation · experimental.** Supervised cold-idle trials on one Q2 demonstrated touch capture, PIN release and the overlay STOP. The continuous service was also started on that printer while the machine was stationary, with the owner accepting the overlay STOP. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation and the example profiles leave the lock disabled.
 
 ## Choose the screen
 
@@ -23,9 +21,9 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 
 ## Safety first
 
-The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. If the lock would intercept an emergency action, stop after read-only diagnosis.
+The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. The standard profile requires verified stock emergency routing. The [continuous STOP profile](#continuous-mode-and-hardware-limits) uses the overlay's button with explicit owner approval.
 
-No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The default policy and cold trials refuse known active, hot, stale and unknown states. The offline trial cannot check printer state and is restricted to fully qualified continuous profiles. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
+Run the bounded hardware trials on a supervised, cold, idle machine with remote starts prevented and a second administrative session available for recovery. The default policy and cold trials refuse known active, hot, stale and unknown states. The offline trial cannot check printer state and is restricted to fully qualified continuous profiles. Polling cannot eliminate the race with a remote start. After a bench trial, stop the guard and verify the stock panel before starting a job.
 
 ## Try it without hardware
 
@@ -63,7 +61,9 @@ The daemon has a separate continuous policy. It can start and renew a lock durin
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
 
-**Keep the service disabled on the observed Q2.** An exclusive grab would suppress the stock emergency action. The current implementation cannot meet the stock-panel requirement. Version 0.2.0a4 dropped the separate hardware attestation. All capture modes check emergency routing, and continuous mode also checks active-state validation. A profile cannot restore a blocked control. The example remains unqualified and defaults to cold-idle. The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
+The default profiles require verified routing of the stock emergency action. Continuous mode also checks active-state validation. The overlay's exclusive grab covers the stock interface. See the [failure audit and test record](QUALIFICATION.md).
+
+For a specific printer, its owner can explicitly accept the overlay's two-second STOP as the stop control while locked. Set `allow_continuous_with_panel_stop` only on a continuous daemon profile with `stop_button` enabled, after on-device verification of the overlay STOP. This experimental option allows use before full active-state qualification. The firmware, touch calibration and overlay checks still apply. The standalone trials have no overlay STOP and retain their original checks.
 
 ## Read-only diagnosis
 
@@ -77,7 +77,7 @@ This reads local package, kernel, OS, input, framebuffer, selected process and s
 
 ## Physical qualification checklist
 
-Every item below requires separate on-device work. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
+This checklist covers stock emergency routing. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
 
 1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify that stock emergency controls remain reachable during capture. Record the original service state. Keep a trusted offline copy of this checkout for removal.
 2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display, a compatible XR24 plane and DRM object access without grabbing or painting. If no free legacy overlay is available, a single free cursor plane above the primary must pass an atomic TEST_ONLY request with a private 480×272 framebuffer. This does not switch the visible image. An unsupported or denied GET_LEASE check stops preflight. The runtime repeats the check on its own display descriptor before grabbing. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
