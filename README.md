@@ -2,7 +2,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Hardware status · unverified.** A non-presenting DRM TEST_ONLY request succeeded on one Q2. No on-device grab or visible display test has been performed. One-second telemetry cannot qualify the cold-idle trials. Continuous operation has only been exercised with simulated devices. It requires verified independent emergency access and preservation of emergency actions. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+**Hardware status · unverified.** One Q2 displayed a temporary overlay and accepted a test PIN with passive touch input. Exclusive capture on this Q2 is unverified. A separate Linux fixture verified exclusive input routing on a virtual device. Continuous operation has only been exercised with simulated devices. It requires verified independent emergency access and preservation of emergency actions. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
 ## Choose the screen
 
@@ -21,7 +21,7 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 
 The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. Only consider activation with an independently verified, immediately accessible emergency stop that works without the display, software and network. If that is unavailable, stop after read-only diagnosis.
 
-No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The default policy and all trials refuse known active, hot, stale and unknown states. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
+No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The default policy and cold trials refuse known active, hot, stale and unknown states. The offline trial cannot check printer state and is restricted to fully qualified continuous profiles. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
 
 ## Try it without hardware
 
@@ -79,7 +79,12 @@ Every item below requires separate on-device work. Keep a record of firmware ver
 
 ### Trial results
 
-For both `poc` and `display-test`, check the exit status immediately after the command. Only zero indicates normal completion. Physical observations are still required.
+### Ten-second trial modes
+
+- `poc` and `display-test` wait up to four seconds for two independent cold-idle readings before the trial. A local timer renews the input lease. A background monitor aborts the trial on unsafe data, a failed request or a stale stream. One-second updates can now work. All hardware prerequisites still apply.
+- `local-test` is a standalone test of a previously qualified continuous profile. It displays the trial keypad and captures touches with no Moonraker requests. It has no way to detect job starts, heating or faults. Use only on a supervised cold, idle bench with remote starts prevented and independent emergency controls. The 650 ms local input watchdog and ten-second process alarm remain active. This trial cannot qualify a new printer. It does not accept a PIN, send STOP or enable a service.
+
+For all three trials, check the exit status immediately after the command. Only zero indicates normal completion. Physical observations are still required.
 
 | Exit status | Meaning |
 |---|---|

@@ -15,7 +15,7 @@ from pathlib import Path
 from . import config, display, touch
 from .manager import Manager
 from .owner import InputOwner
-from .safety import Guard, LocalLease
+from .safety import Guard, LocalLease, TrialGuard
 from .status import Feed
 from .stop import StopButton
 
@@ -125,6 +125,19 @@ class TrialTimeout(RuntimeError):
     """The trial did not return control before its soft deadline."""
 
 
+def await_cold(guard, stopping):
+    deadline = time.monotonic() + guard.PREFLIGHT
+    while True:
+        if stopping():
+            raise TrialCancelled
+        if time.monotonic() >= deadline:
+            raise TrialTimeout
+        if guard.ready.wait(0.04):
+            if not guard.permitted(initial=True):
+                raise ValueError("No current cold-idle clearance")
+            return
+
+
 def trial(manager, stopping):
     def check(deadline=None):
         if stopping():
@@ -135,6 +148,9 @@ def trial(manager, stopping):
     check()
     time.sleep(0.30)
     check()
+    if isinstance(manager.guard, TrialGuard):
+        await_cold(manager.guard, stopping)
+        check()
     # SIGALRM remains a last resort if the event loop stalls.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL, 10)
@@ -146,6 +162,8 @@ def trial(manager, stopping):
             raise ValueError("Trial refused")
         while manager.state != "open":
             check(deadline)
+            if isinstance(manager.guard, TrialGuard) and not manager.guard.permitted():
+                raise RuntimeError("Trial lost cold-idle clearance")
             if deadline - time.monotonic() <= 0.4 and manager.state == "test":
                 manager.unlock()
             manager.step()
@@ -183,13 +201,21 @@ def run(stage):
         cfg = config.validate(config.read(config.CONFIG)) if daemon else config.DEFAULT
         overlay = None if stage == "poc" else display.Overlay(profile["plane"])
         continuous = daemon and profile.get("mode") == "continuous"
-        policy = LocalLease() if continuous else Guard()
+        if continuous or stage == "local-test":
+            policy = LocalLease()
+        elif daemon:
+            policy = Guard()
+        else:
+            policy = TrialGuard()
         reader = Feed() if continuous else nullcontext()
-        with closing(InputOwner()) as device, reader as feed:
+        bench = policy if isinstance(policy, TrialGuard) else nullcontext()
+        with closing(InputOwner()) as device, reader as feed, bench:
 
             def authorize(active_config):
                 # Requests, timeouts and trials share the same last pre-grab check.
                 revalidate(profile, stage)
+                if isinstance(policy, TrialGuard) and not policy.permitted(initial=True):
+                    return False
                 if daemon and config.validate(config.read(config.CONFIG)) != active_config:
                     return False
                 return not stopping

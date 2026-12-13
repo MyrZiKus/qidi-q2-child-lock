@@ -21,6 +21,7 @@ COMMANDS = (
     "probe",
     "poc",
     "display-test",
+    "local-test",
 )
 
 
@@ -48,7 +49,7 @@ def control(cmd):
 
 def execute(args):
     cmd = args[0]
-    if cmd in ("poc", "display-test", "daemon", "probe"):
+    if cmd in ("poc", "display-test", "local-test", "daemon", "probe"):
         from .runtime import TrialCancelled, TrialTimeout, run
 
         try:

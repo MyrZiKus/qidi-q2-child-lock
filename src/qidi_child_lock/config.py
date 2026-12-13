@@ -85,8 +85,10 @@ def profile(data, version, stage):
         raise ValueError("Invalid stop button option")
     if mode not in ("cold-idle", "continuous"):
         raise ValueError("Unknown lock mode")
+    if stage == "local-test" and mode != "continuous":
+        raise ValueError("Local trial requires a qualified continuous profile")
     if mode == "continuous" and (
-        stage != "daemon"
+        stage not in ("daemon", "local-test")
         or data.get("emergency_route_verified") is not True
         or data.get("active_states_verified") is not True
     ):

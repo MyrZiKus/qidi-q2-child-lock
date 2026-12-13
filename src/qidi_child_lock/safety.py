@@ -87,6 +87,65 @@ class LocalLease:
         return True
 
 
+class TrialGuard:
+    """Local input heartbeat plus a separate, one-way cold-bench veto."""
+
+    MAX_GAP = 1.6
+    PREFLIGHT = 4.0
+
+    def __init__(self, fetch=snapshot, clock=time.monotonic):
+        self.fetch = fetch
+        self.clock = clock
+        self.lease = LocalLease(clock)
+        self.latest = (-1, 0)
+        self.done = threading.Event()
+        self.ready = threading.Event()
+        self.worker = threading.Thread(target=self._read, daemon=True)
+
+    @property
+    def last(self):
+        return self.lease.last
+
+    def __enter__(self):
+        self.worker.start()
+        return self
+
+    def __exit__(self, *_):
+        # A blocked reader cannot delay release or extend the local timer.
+        self.done.set()
+
+    def _read(self):
+        try:
+            while not self.done.is_set():
+                previous, count = self.latest
+                result = self.fetch(timeout=self.MAX_GAP)
+                now = self.clock()
+                if (count and now - previous >= self.MAX_GAP) or not safe(result, now, previous):
+                    return
+                self.latest = (result["eventtime"], count + 1)
+                if count >= 1:
+                    self.ready.set()
+                self.done.wait(0.05)
+        except Exception:
+            pass  # Never log printer data. Any fault terminates this trial.
+        finally:
+            self.done.set()
+            self.ready.set()
+
+    def permitted(self, *, initial=False):
+        stamp, count = self.latest
+        age = self.clock() - stamp
+        if self.done.is_set() or count < 2 or not 0 <= age < self.MAX_GAP:
+            return False
+        return not initial or age < MAX_AGE
+
+    def acquire(self):
+        return self.permitted(initial=True) and self.lease.acquire()
+
+    def renew(self):
+        return self.permitted() and self.lease.renew()
+
+
 class Guard:
     def __init__(self, fetch=snapshot, clock=time.monotonic):
         self.fetch, self.clock = fetch, clock

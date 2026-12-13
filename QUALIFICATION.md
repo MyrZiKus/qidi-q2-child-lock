@@ -2,7 +2,7 @@
 
 2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
 
-**Decision — no qualified Q2 deployment.** The original cold-idle gate remains the default and is mandatory for trials. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. Its one-second query cadence is incompatible with the cold-idle trials. No touchscreen capture or visible presentation has been performed on a Q2.
+**Decision — no qualified Q2 deployment.** Cold idle remains the default. The separate offline regression trial requires a fully qualified continuous profile. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. One-second queries prevented synchronous renewal on the original trials. One Q2 has demonstrated visible output and passive PIN entry. No exclusive capture was performed on that Q2.
 
 ## Hazards and design options
 
@@ -21,7 +21,7 @@ A child may tap repeatedly, drag, use multiple fingers, hold a contact across an
 | EVIOCGRAB, slot snapshots, reads and release | Device I/O stalls | Private process owns evdev. The timer is armed before capture and disarmed after release. IPC failure closes the connection and requests process termination. |
 | Rendering, framebuffer write, SETPLANE, plane checks | Main loop may be unable to poll | The independent timer keeps running. Late work cannot renew an expired sample. Check age around rendering and before using late results. |
 | PIN hashing and application logging | CPU starvation or blocked output | Background verification with a four-second deadline. Check age before accepting the result. No PIN computation or logging in the input owner. Release before reporting a safety fault. |
-| Moonraker query | Slow or partial answer | Continuous mode reads the latest display value without waiting. Cold-idle checks wait up to 250 ms, capped by remaining clearance. Discard delayed results and refuse malformed data. |
+| Moonraker query | Slow or partial answer | Continuous mode reads the latest display value without waiting. The cold-idle daemon waits up to 250 ms, capped by remaining clearance. Cold trials use a separate veto reader. The offline trial has no reader. Discard delayed results and refuse malformed data. |
 | Normal drain and RMFB | New touch during removal, blocked driver | Require quiet, contacts up and empty queue, then remove the plane, check age and contacts again. The owner timer continues throughout removal. |
 | Fault cleanup, crash or stalled watchdog | DRM cleanup can block | Request input release before cleanup. On controller death the private socket closes. If the manager hangs, sample expiry ends the owner independently. A stalled display may remain visible. |
 
@@ -74,6 +74,10 @@ One Q2 reported no legacy overlay, an occupied primary and an unused XR24 cursor
 ## Portable alpha and optional STOP
 
 Offline checks cover first contact, held input, entry from outside the target, multiple contacts, PIN verification, release, calibration, denied or absent acknowledgement and a blocked worker. HTTP tests use fakes. The desktop preview never transmits commands. Installation tests use temporary Linux paths and mock system services. No live STOP request, printer installation of this alpha or physical macOS run has been performed. Existing installations remain unchanged.
+
+## Trial timing revision, 2026-12-13
+
+On a Windows computer a ten-second reader exercise with live Q2 GET responses produced 40 local ticks and 11 status samples. Clock origins were aligned for that timing exercise. It cannot certify absolute age on the printer. On a WSL2 virtual touchscreen, `local-test` suppressed six test contacts at a second evdev reader and returned input after the trial. The kernel handled the grab, while firmware profile and display were simulated. No HTTP requests occurred during the offline trial. These tests do not establish physical emergency access or safe printer operation.
 
 ## Physical work still blocked
 
