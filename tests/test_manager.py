@@ -22,6 +22,26 @@ def tap(key):
     ]
 
 
+@pytest.mark.parametrize("cut", [2, 5, 7, 8])
+def test_held_contact_from_stock_screen_cannot_open_pin(manager, cut):
+    action = tap("PIN")
+    manager.touch.pending.side_effect = [True, False]
+    manager.touch.read.side_effect = [action[:cut], action[cut:], action]
+    assert manager.lock()
+    manager.step()
+    assert manager.keypad_until is None
+    manager.step()
+    assert manager.keypad_until
+
+
+def test_transition_input_failure_releases_grab(manager):
+    manager.touch.pending.return_value = True
+    with pytest.raises(OSError, match="Unstable input"):
+        manager.lock()
+    manager.touch.release.assert_called_once()
+    manager.overlay.close.assert_called_once()
+
+
 def test_timeout(manager, clock):
     clock.return_value += 61
     manager.step()

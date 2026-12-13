@@ -127,6 +127,10 @@ class Manager:
                 frame = ui.render(keypad=test, job=self.view, stop=self.stop_state)
                 self.check_age()
                 self.overlay.show(frame)
+                if self.clock() - self.guard.last >= MAX_AGE:
+                    self.close()
+                    return False
+                self.discard_transition_input()
                 self.visible = True
             self.testing = test
             self.state = "test" if test else "locked"
@@ -140,6 +144,24 @@ class Manager:
         except BaseException:
             self.close()
             raise
+
+    def discard_transition_input(self):
+        # A stock-screen touch can arrive between EVIOCGRAB and the first
+        # completed display commit. Track its release without acting on it.
+        remaining = MAX_PENDING_EVENTS
+        frames = self.touch.frames
+        while self.touch.pending():
+            self.check_age()
+            events = self.touch.read()
+            if not events or len(events) > remaining:
+                raise OSError("Unstable input during first frame")
+            remaining -= len(events)
+            for event in events:
+                frames.feed(*event)
+        if frames.live or frames.end is not None:
+            frames.invalid = True
+            frames.started.clear()
+        self.check_age()
 
     def unlock(self):
         self.checking = None

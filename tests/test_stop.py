@@ -19,6 +19,25 @@ def press(x=60, y=220):
     return [(3, 57, 1), (3, 53, x), (3, 54, y), (1, 330, 1), SYNC]
 
 
+@pytest.mark.parametrize("cut", [2, 5, 8])
+def test_contact_during_first_paint_cannot_stop_job(manager, cut):
+    send = Mock(return_value=True)
+    manager.stop = stop.StopButton(send)
+    tap = press() + UP
+
+    def during_paint(_):
+        manager.touch.pending.side_effect = [True, False]
+        manager.touch.read.side_effect = [tap[:cut], tap[cut:], tap]
+
+    manager.overlay.show.side_effect = during_paint
+    assert manager.lock()
+    manager.step()
+    assert manager.stop.worker is None
+    manager.step()
+    manager.stop.worker.join(1)
+    send.assert_called_once_with()
+
+
 @pytest.mark.parametrize(
     "case", ["locked", "pin", "checking", "draining", "offline", "second finger"]
 )

@@ -22,7 +22,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a1.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a1.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a1.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a2.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a2.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a2.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 

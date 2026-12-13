@@ -53,6 +53,8 @@ A remote start can occur between samples, and the stock emergency control cannot
 
 ## Optional software STOP
 
+The first display commit can overlap a tap intended for the stock screen. After the commit the manager consumes queued reports without triggering STOP or PIN entry. It keeps tracking held fingers until release. A new contact can use STOP once the input queue has drained. Desynchronization, excess backlog or expiry of the input lease releases the grab.
+
 The default profile and all legacy profiles omit this action. Only a validated daemon profile with a boolean `stop_button` set to true creates a [StopButton](src/qidi_child_lock/stop.py). No preview, trial or installer sends STOP. The optional target stays at (26, 201) with size 156 × 48 on the 480 × 272 panel. Contact onset is evaluated at the first complete evdev report for that slot after applying calibration. Holding or sliding into the target does not repeat the action. A new contact can request a stop during PIN verification or while a second contact is present. A press clears pending PIN entry and detaches its result.
 
 A dedicated worker sends an empty POST to `127.0.0.1:7125/printer/emergency_stop`. It shares no connection with telemetry and never uses an ordinary G-code queue, redirects or automatic retries. Only one request runs at a time. HTTP 200 with the expected JSON result within two seconds displays ACCEPTED. Other outcomes show NO ACK. Neither outcome proves physical standstill. A timeout cannot retract a request that has already reached the server. An unresponsive worker can prevent further submissions. The control is available only while its frame is displayed and the manager is running. It cannot provide independent access or satisfy hardware qualification.

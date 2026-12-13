@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from setup_q2 import FILES, ROOT
 
-NAME = "qidi-q2-child-lock-0.2.0a1"
+NAME = "qidi-q2-child-lock-0.2.0a2"
 PUBLIC = (
     "README.md",
     "INSTALL.md",

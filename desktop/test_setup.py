@@ -169,6 +169,17 @@ def test_target_read_only_guard(monkeypatch, state):
     monkeypatch.setattr(target.time, "monotonic", lambda: 1.1)
     if state == "standby":
         target.check_idle()
+        for field, value in (
+            ("temperature", True),
+            ("target", False),
+            ("power", False),
+            ("temperature", 40),
+        ):
+            previous = s["extruder"][field]
+            s["extruder"][field] = value
+            with pytest.raises(ValueError):
+                target.check_idle()
+            s["extruder"][field] = previous
         s["extruder"]["target"] = 210
     with pytest.raises(ValueError):
         target.check_idle()

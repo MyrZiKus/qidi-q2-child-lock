@@ -26,7 +26,8 @@ def check_idle():
     s = result["status"]
     names = ["extruder", "heater_bed", "heater_generic chamber"]
     if not (
-        0 <= time.monotonic() - result["eventtime"] < 2
+        type(result["eventtime"]) in (int, float)
+        and 0 <= time.monotonic() - result["eventtime"] < 2
         and s["webhooks"]["state"] == "ready"
         and s["print_stats"]["state"] in ("complete", "standby", "cancelled")
         and s["idle_timeout"]["state"] == "Idle"
@@ -34,7 +35,10 @@ def check_idle():
         and s["pause_resume"]["is_paused"] is False
         and sorted(s["heaters"]["available_heaters"]) == sorted(names)
         and all(
-            0 < s[n]["temperature"] < 40 and s[n]["target"] == 0 and s[n]["power"] == 0
+            all(type(s[n][key]) in (int, float) for key in ("temperature", "target", "power"))
+            and 0 < s[n]["temperature"] < 40
+            and s[n]["target"] == 0
+            and s[n]["power"] == 0
             for n in names
         )
     ):
