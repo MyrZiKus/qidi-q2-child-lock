@@ -1,0 +1,224 @@
+"""Portable launcher, package boundaries and inert deployment."""
+
+import hashlib
+import importlib.util
+import json
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "desktop" / (name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+setup = load("setup_q2")
+target = load("on_q2")
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "--help",
+        "host:22",
+        "foo bar",
+        "host;echo hi",
+        "name@host",
+        "-oProxyCommand=x",
+        "user/path",
+        "..",
+        "a\nb",
+    ],
+)
+def test_invalid_destination(host):
+    with pytest.raises(ValueError):
+        setup.destination(host, "mks", 22)
+
+
+def test_preview_does_not_use_ssh(monkeypatch):
+    call = Mock(return_value=0)
+    monkeypatch.setattr(setup.subprocess, "call", call)
+    monkeypatch.setattr(setup, "deploy", Mock(side_effect=AssertionError))
+    assert setup.main(["preview", "--with-stop"]) == 0
+    call.assert_called_once_with([sys.executable, str(ROOT / "demo/preview.pyw"), "--with-stop"])
+
+
+def test_cancel_before_connect(monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    monkeypatch.setattr(setup, "deploy", Mock(side_effect=AssertionError))
+    assert setup.main(["install", "--host", "q2.local"]) == 2
+
+
+@pytest.mark.parametrize("variant", [False, True])
+def test_ssh_package_and_integrity(monkeypatch, tmp_path, variant):
+    calls = Mock()
+    monkeypatch.setattr(setup.subprocess, "run", calls)
+    monkeypatch.setattr(setup.shutil, "which", lambda _: "ssh")
+    setup.deploy("q2.local", "mks", 22, "install", variant)
+    upload, execute = calls.call_args_list
+    for call in (upload, execute):
+        assert "StrictHostKeyChecking=yes" in call.args[0]
+        assert "mks@q2.local" == call.args[0][-2]
+        assert call.kwargs["check"]
+    blob = upload.kwargs["input"]
+    assert len(blob) < 512 * 1024
+    command = shlex.split(execute.args[0][-1])
+    i = command.index("-c")
+    assert command[i + 1] == (ROOT / "desktop/on_q2.py").read_text(encoding="utf-8")
+    sha = command[i + 2]
+    assert command[i + 3 : i + 5] == ["install", "stop" if variant else "standard"]
+    assert command[-1] == upload.args[0][-1].split()[-1]
+    assert sha == hashlib.sha256(blob).hexdigest()
+    with pytest.raises(ValueError):
+        target.unpack(blob + b" ", sha, tmp_path)
+    target.unpack(blob, sha, tmp_path.resolve())
+    assert set(json.loads(blob)) == set(setup.FILES)
+    assert not any(
+        name.startswith(("local/", ".", "tests/")) or name.endswith("/config.json")
+        for name in setup.FILES
+    )
+    for name in setup.FILES:
+        assert (tmp_path / name).read_bytes() == (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+
+
+def test_no_traversal(tmp_path):
+    blob = b'{"../outside":"test"}'
+    with pytest.raises(ValueError):
+        target.unpack(blob, hashlib.sha256(blob).hexdigest(), tmp_path.resolve())
+
+
+@pytest.mark.parametrize("with_stop", [False, True])
+def test_target_selects_preset_and_verifies_inactive(tmp_path, monkeypatch, with_stop):
+    root = tmp_path / "package"
+    root.mkdir()
+    payload = setup.bundle()
+    target.unpack(payload, hashlib.sha256(payload).hexdigest(), root.resolve())
+    prefix = tmp_path / "printer"
+    installed = prefix / "opt/qidi-child-lock/qidi_child_lock"
+    shutil.copytree(root / "src/qidi_child_lock", installed)
+    for src, dst in [
+        ("scripts/qidi-child-lock", "usr/local/bin/qidi-child-lock"),
+        ("service/qidi-child-lock.service", "etc/systemd/system/qidi-child-lock.service"),
+        ("config/profile.stop.example.json", "etc/qidi-child-lock/profile.json"),
+    ]:
+        (prefix / dst).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / src, prefix / dst)
+
+    def path(name):
+        return prefix / name.lstrip("/")
+
+    monkeypatch.setattr(target, "Path", path)
+    monkeypatch.setattr(target.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(target, "check_idle", Mock())
+    command = Mock()
+    monkeypatch.setattr(target.subprocess, "run", command)
+    monkeypatch.setattr(
+        target.subprocess,
+        "check_output",
+        Mock(side_effect=["install ok installed", "inactive", "disabled"]),
+    )
+    target.execute("install", "stop" if with_stop else "standard", root)
+    command.assert_called_once_with(
+        ["/bin/sh", "scripts/install.sh", "--install-with-stop" if with_stop else "--install"],
+        cwd=root,
+        check=True,
+    )
+    target.check_idle.assert_called_once()
+
+
+def test_guard_failure_prevents_install(tmp_path, monkeypatch):
+    monkeypatch.setattr(target.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(target, "check_idle", Mock(side_effect=ValueError))
+    monkeypatch.setattr(
+        target.subprocess, "check_output", Mock(return_value="install ok installed")
+    )
+    command = Mock()
+    monkeypatch.setattr(target.subprocess, "run", command)
+    with pytest.raises(ValueError):
+        target.execute("install", "stop", tmp_path)
+    command.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["printing", "paused", "error", "standby"])
+def test_target_read_only_guard(monkeypatch, state):
+    heaters = ["extruder", "heater_bed", "heater_generic chamber"]
+    s = {
+        "webhooks": {"state": "ready"},
+        "print_stats": {"state": state},
+        "pause_resume": {"is_paused": False},
+        "virtual_sdcard": {"is_active": False},
+        "heaters": {"available_heaters": heaters},
+        "idle_timeout": {"state": "Idle"},
+        **{k: dict(temperature=25, target=0, power=0) for k in heaters},
+    }
+    reply = Mock(status=200)
+    reply.read.side_effect = lambda n: json.dumps({"result": {"eventtime": 1, "status": s}})
+    conn = Mock()
+    conn.getresponse.return_value = reply
+    monkeypatch.setattr(target.http.client, "HTTPConnection", lambda *a, **kw: conn)
+    monkeypatch.setattr(target.time, "monotonic", lambda: 1.1)
+    if state == "standby":
+        target.check_idle()
+        s["extruder"]["target"] = 210
+    with pytest.raises(ValueError):
+        target.check_idle()
+    assert all(call.args[0] == "GET" for call in conn.request.call_args_list)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux mock install")
+@pytest.mark.parametrize("variant", ["--install", "--install-with-stop"])
+def test_inactive_install_remove(tmp_path, variant):
+    # All system destinations and privileged commands are replaced with fixtures.
+    import os
+
+    root = tmp_path.resolve()
+    for folder in ("opt", "etc/systemd/system", "usr/local/bin", "bin", "scripts"):
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    for name in ("config", "src", "service"):
+        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for source in (ROOT / "scripts").iterdir():
+        data = source.read_text()
+        for path in (
+            "/opt/qidi-child-lock",
+            "/etc/qidi-child-lock",
+            "/usr/local/bin/qidi-child-lock",
+            "/etc/systemd/system/qidi-child-lock.service",
+        ):
+            data = data.replace(path, str(root) + path)
+        data = data.replace("/usr/bin/python3 -IB", "mock-preflight -IB")
+        (root / "scripts" / source.name).write_text(data)
+    for name, body in [
+        ("id", "echo 0"),
+        ("mock-preflight", "exit 0"),
+        ("systemctl", 'echo "$@" >> "$TRACE"\n[ "$1" != cat ]'),
+    ]:
+        script = root / "bin" / name
+        script.write_text("#!/bin/sh\n" + body + "\n")
+        script.chmod(0o755)
+    trace = root / "trace"
+    env = dict(os.environ, PATH=str(root / "bin") + ":/usr/bin:/bin", TRACE=str(trace))
+    cmd = ["sh", "scripts/install.sh", variant]
+    subprocess.run(cmd, check=True, env=env, cwd=root)
+    assert subprocess.run(cmd, env=env, cwd=root).returncode != 0
+    assert "start" not in trace.read_text() and "enable" not in trace.read_text()
+    assert (root / "opt/qidi-child-lock/qidi_child_lock/stop.py").is_file()
+    profile = root / "etc/qidi-child-lock/profile.json"
+    assert profile.exists() == (variant == "--install-with-stop")
+    if profile.exists():
+        p = json.loads(profile.read_text())
+        assert p["stop_button"] and not any(v for k, v in p.items() if k.endswith("_verified"))
+    subprocess.run(["sh", "scripts/uninstall.sh"], check=True, env=env, cwd=root)
+    assert not (root / "opt/qidi-child-lock").exists() and not profile.parent.exists()
+    (root / "src/qidi_child_lock/stop.py").unlink()
+    assert subprocess.run(cmd, env=env, cwd=root).returncode != 0
+    assert not (root / "opt/qidi-child-lock").exists() and not profile.parent.exists()

@@ -38,6 +38,8 @@ class Frames:
         self.slot = slot
         self.xy = [list(pair) for pair in zip(xs, ys)]
         self.live = {}
+        self.started = set()
+        self.pressed = ()
         self.invalid = False
         self.origin = None
         self.end = None
@@ -45,6 +47,7 @@ class Frames:
         self.button = False
 
     def feed(self, kind, code, value):
+        self.pressed = ()
         self.partial = True
         if kind == 3:
             if code == SLOT:
@@ -55,12 +58,14 @@ class Frames:
                 self.xy[self.slot][code - X] = value
             elif code == TRACK:
                 if value == -1 and self.slot in self.live:
+                    self.started.discard(self.slot)
                     del self.live[self.slot]
                     self.end = tuple(self.xy[self.slot])
                 elif value >= 0 and self.slot not in self.live:
                     if self.live or self.end is not None:
                         self.invalid = True
                     self.live[self.slot] = value
+                    self.started.add(self.slot)
                 else:
                     raise ValueError("Bad tracking sequence")
         elif kind == 1 and code == BTN_TOUCH:
@@ -71,6 +76,8 @@ class Frames:
             if code != 0:
                 raise ValueError("Stream desynchronized")
             self.partial = False
+            self.pressed = tuple(tuple(self.xy[slot]) for slot in self.started)
+            self.started.clear()
             if self.live:
                 if self.origin is None:
                     self.origin = tuple(self.xy[next(iter(self.live))])

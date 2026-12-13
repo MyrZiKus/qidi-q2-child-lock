@@ -81,6 +81,8 @@ def profile(data, version, stage):
     ):
         raise ValueError("Unverified firmware or independent emergency access")
     mode = data.get("mode", "cold-idle")
+    if type(data.get("stop_button", False)) is not bool:
+        raise ValueError("Invalid stop button option")
     if mode not in ("cold-idle", "continuous"):
         raise ValueError("Unknown lock mode")
     if mode == "continuous" and (

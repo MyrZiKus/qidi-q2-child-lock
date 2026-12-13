@@ -35,13 +35,25 @@ class PinCheck:
 
 class Manager:
     def __init__(
-        self, touch, overlay, guard, cfg, matrix, clock=time.monotonic, *, authorize=None, feed=None
+        self,
+        touch,
+        overlay,
+        guard,
+        cfg,
+        matrix,
+        clock=time.monotonic,
+        *,
+        authorize=None,
+        feed=None,
+        stop=None,
     ):
         self.touch, self.overlay, self.guard = touch, overlay, guard
         self.cfg, self.matrix, self.clock = config.validate(cfg), matrix, clock
         self.state = "open"
         self.authorize = authorize
         self.feed = feed
+        self.stop = stop
+        self.stop_state = None
         self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
         self.view = None
         self.activity = clock()
@@ -63,6 +75,7 @@ class Manager:
         finally:
             self.visible = False
             self.events.clear()
+            self.stop_state = None
             self.checking = None
             self.keypad_until = None
             self.testing = False
@@ -110,7 +123,8 @@ class Manager:
                     self.view = self.feed.current()
                 elif isinstance(self.guard, LocalLease):
                     self.view = ui.Notice.UNAVAILABLE
-                frame = ui.render(keypad=test, job=self.view)
+                self.stop_state = self.stop.poll() if self.stop and not test else None
+                frame = ui.render(keypad=test, job=self.view, stop=self.stop_state)
                 self.check_age()
                 self.overlay.show(frame)
                 self.visible = True
@@ -145,6 +159,7 @@ class Manager:
             keypad=draining or self.keypad_until is not None,
             job=self.view,
             checking=self.checking is not None,
+            stop=self.stop_state,
         )
         self.check_age()
         self.overlay.paint(frame)
@@ -201,13 +216,8 @@ class Manager:
             if self.visible:
                 self.overlay.check()
                 self.check_age()
-        if self.checking is not None:
-            self.poll_pin()
-        if not self.events or self.checking is not None:
-            self.events.extend(self.touch.read())
-            if len(self.events) > MAX_PENDING_EVENTS:
-                raise OSError("Input backlog exceeded")
-        had_events = bool(self.events)
+        batch = self.touch.read()
+        had_events = bool(batch or self.events)
         if had_events:
             self.activity = self.clock()
         if self.state == "open":
@@ -221,6 +231,35 @@ class Manager:
                 self.lock()
             return
         self.check_age()
+        if len(batch) + len(self.events) > MAX_PENDING_EVENTS:
+            raise OSError("Input backlog exceeded")
+        # Decode complete reports before PIN work. A separate new contact can
+        # request STOP even while another finger is down or a hash is pending.
+        for event in batch:
+            tap = self.touch.frames.feed(*event)
+            if (
+                self.stop_state is not None
+                and self.visible
+                and any(
+                    ui.contains(ui.STOP, ui.screen_point(point, self.matrix))
+                    for point in self.touch.frames.pressed
+                )
+            ):
+                self.stop.press()
+                self.checking = self.keypad_until = None
+                self.pin, self.wrong = "", False
+                self.events.clear()
+                self.stop_state = self.stop.state
+                self.paint(draining=self.state == "draining")
+            if tap and self.state == "locked":
+                self.events.append(tap)
+        if self.stop_state is not None and self.visible:
+            state = self.stop.poll()
+            if state != self.stop_state:
+                self.stop_state = state
+                self.paint(draining=self.state == "draining")
+        if self.checking is not None:
+            self.poll_pin()
         if self.state == "locked" and self.feed is not None:
             current = self.feed.current()
             if current != self.view:
@@ -242,7 +281,7 @@ class Manager:
         # batch for contact tracking, without treating any as visible digits.
         keypad = self.keypad_until is not None
         while self.events:
-            tap = self.touch.frames.feed(*self.events.popleft())
+            tap = self.events.popleft()
             if tap and self.state == "locked":
                 key = ui.hit(tap, self.matrix, keypad=keypad)
                 verifying = len(self.pin) == 3 and key is not None and key.isdigit()

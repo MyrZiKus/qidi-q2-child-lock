@@ -21,19 +21,27 @@ sys.path.insert(0,"src")
 from qidi_child_lock.runtime import run
 run("probe")'
 echo 'Preflight passed. No proof of hardware compatibility.'
-[ "$#" -ne 0 ] || { echo 'Use --install to copy files without starting or enabling.'; exit 0; }
-[ "$#" = 1 ] && [ "$1" = --install ] || exit 2
+[ "$#" -ne 0 ] || { echo 'Use --install or --install-with-stop for inactive installation.'; exit 0; }
+[ "$#" = 1 ] && { [ "$1" = --install ] || [ "$1" = --install-with-stop ]; } || exit 2
 umask 077
 mkdir "$app"
+created_config=0
 rollback() {
+    if [ "$created_config" = 1 ]; then rm -f "$etc/profile.json"; fi
     rm -f "$unit" "$cli" "$app"/qidi_child_lock/*.py "$app/.managed"
-    rmdir "$app/qidi_child_lock" "$app" "$etc" 2>/dev/null || :
+    rmdir "$app/qidi_child_lock" "$app" 2>/dev/null || :
+    if [ "$created_config" = 1 ]; then rmdir "$etc" 2>/dev/null || :; fi
     systemctl daemon-reload || :
 }
 trap rollback EXIT
 trap 'exit 1' HUP INT TERM
-mkdir "$etc" "$app/qidi_child_lock"
-for module in __init__ cli config display manager owner runtime safety status touch ui; do
+mkdir "$app/qidi_child_lock"
+mkdir "$etc"
+created_config=1
+if [ "$1" = --install-with-stop ]; then
+    install -m 0600 config/profile.stop.example.json "$etc/profile.json"
+fi
+for module in __init__ cli config display manager owner runtime safety status stop touch ui; do
     install -m 0644 "src/qidi_child_lock/$module.py" "$app/qidi_child_lock/"
 done
 install -m 0755 scripts/qidi-child-lock "$cli"

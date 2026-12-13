@@ -11,7 +11,7 @@ A child may tap repeatedly, drag, use multiple fingers, hold a contact across an
 1. Prefer a vendor-supported lock if it consumes unintended touches while preserving status, warnings and emergency actions. Investigate menus on the exact build. Strings in a client binary cannot demonstrate this behavior.
 2. The current full-screen overlay and exclusive grab hide and suppress the panel. They cannot preserve access to a touchscreen emergency action. A transparent hole in the overlay cannot route a physical touch through EVIOCGRAB. A special PIN-free software button would still depend on a working daemon. Do not emulate or forward emergency taps.
 3. A future design needs confirmed independent emergency access plus a verified way to keep all required stock emergency actions reachable. Investigate vendor routing first. If that cannot be demonstrated, do not enable exclusive capture for active states. A separate physical guard also requires testing for accidental activation, removal and emergency access.
-4. The prototype presents progress and temperatures without controls. It has no authorization role or command channel. The continuous reader displays timestamped job and temperature data with explicit fault and missing-data states. Stock warnings still require physical validation. No remote-control integration is changed.
+4. The standard screen presents progress and temperatures without printer controls. The optional STOP preset adds one software emergency action. The continuous reader displays timestamped job and temperature data with explicit fault and missing-data states. Stock warnings still require physical validation. No remote-control integration is changed.
 
 ## Blocking-operation audit
 
@@ -49,7 +49,7 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 
 ## Offline lock screen checks, 2026-12-13
 
-155 tests passed under WSL with Python 3.12 and pytest 8.4.2. The simulated event stream checks the hidden keypad, opening batch, timeout, reset and recovery when the renderer or verifier stalls. The desktop model covers six scenes. The small lock at the upper left is the only control on the resting screen. Tests cover taps on the former STOP and keypad opener regions, drags over the icon boundary and repeated taps after the keypad opens. These checks do not establish physical stop delivery or whether a child will notice the icon. The daemon still makes only read-only telemetry requests and does not provide a substitute STOP. Hardware eligibility is unchanged.
+155 tests passed under WSL with Python 3.12 and pytest 8.4.2. The simulated event stream checks the hidden keypad, opening batch, timeout, reset and recovery when the renderer or verifier stalls. The desktop model covers six scenes. The small lock at the upper left is the only control on the resting screen. Tests cover taps on the former STOP and keypad opener regions, drags over the icon boundary and repeated taps after the keypad opens. These checks do not establish physical stop delivery or whether a child will notice the icon. That earlier build made only read-only telemetry requests and had no STOP action. Hardware eligibility is unchanged.
 
 ## Follow-up on query timing
 
@@ -70,6 +70,10 @@ One in-memory trial on a Q2 with Python 3.9.2 measured 794 ms for verification o
 ## Q2 cursor probe, 2026-12-13
 
 One Q2 reported no legacy overlay, an occupied primary and an unused XR24 cursor above it. The suggested cursor size was 64 × 64. The driver accepted an atomic TEST_ONLY request for a private 480 × 272 framebuffer. The cursor was still unbound afterwards. [DRM cursor capabilities](https://docs.kernel.org/gpu/drm-uapi.html#drm-cap-cursor-width) describe a usable size, not a proof of fullscreen visibility. This test does not qualify input, visibility, warning delivery or emergency access. No output was committed. A second in-memory exercise on ARM with mock input and display kept renewing the lease during both incorrect and correct PIN attempts (876 and 901 ms, three renewals each).
+
+## Portable alpha and optional STOP
+
+Offline checks cover first contact, held input, entry from outside the target, multiple contacts, PIN verification, release, calibration, denied or absent acknowledgement and a blocked worker. HTTP tests use fakes. The desktop preview never transmits commands. Installation tests use temporary Linux paths and mock system services. No live STOP request, printer installation of this alpha or physical macOS run has been performed. Existing installations remain unchanged.
 
 ## Physical work still blocked
 

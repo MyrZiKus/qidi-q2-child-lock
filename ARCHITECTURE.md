@@ -2,7 +2,7 @@
 
 ## Boundaries
 
-The foreground manager owns DRM, PIN processing and the local input lease. The continuous status reader has no handle to the input owner. A dedicated [input process](src/qidi_child_lock/owner.py) opens the only guard-side evdev descriptor and communicates over a private Unix socket pair. It starts with a fresh interpreter, without inherited DRM or evdev descriptors. A directory lock prevents overlapping trials and daemon sessions. Only a local root client can use the Unix `SOCK_SEQPACKET` socket under `/run/qidi-child-lock`. It accepts `status`, `lock` and `unlock`. Config commands update a private file atomically. There is no network listener. The only outgoing request is a fixed HTTP GET to loopback port 7125.
+The foreground manager owns DRM, PIN processing and the local input lease. The continuous status reader has no handle to the input owner. A dedicated [input process](src/qidi_child_lock/owner.py) opens the only guard-side evdev descriptor and communicates over a private Unix socket pair. It starts with a fresh interpreter, without inherited DRM or evdev descriptors. A directory lock prevents overlapping trials and daemon sessions. Only a local root client can use the Unix `SOCK_SEQPACKET` socket under `/run/qidi-child-lock`. It accepts `status`, `lock` and `unlock`. Config commands update a private file atomically. There is no network listener. The default variant only issues a fixed HTTP GET to loopback port 7125. The opt-in STOP variant adds one fixed POST on the same local port.
 
 The service needs device and configuration access. It runs as root under systemd with a read-only system view, private temporary directory, disabled core dumps and no automatic restart. It has no dependency that starts or stops another printer service. The watchdog receives a heartbeat from the event loop, with a two-second kill timeout under systemd. The separate ten-second trial uses a process alarm. Scheduling delays, uninterruptible kernel operations and broken device drivers can delay recovery.
 
@@ -49,7 +49,13 @@ All of the following must hold together.
 
 An inactivity timeout is only an eligibility threshold. The printer's own idle timer can be much longer. Failed automatic checks retry after five seconds. Never shorten printer safety timers to force a lock.
 
-A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. A suitable independent emergency path must be physically verified, remain accessible and work without the panel, network, OS or this software. The profile records the operator's attestation. Software cannot verify it. No path means no activation. Keep remote jobs and unattended operation out of bench tests. The guard never sends G-code or calls a shutdown endpoint.
+A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. A suitable independent emergency path must be physically verified, remain accessible and work without the panel, network, OS or this software. The profile records the operator's attestation. Software cannot verify it. No path means no activation. Keep remote jobs and unattended operation out of bench tests. Neither variant sends G-code. The optional software STOP can put Klipper in shutdown.
+
+## Optional software STOP
+
+The default profile and all legacy profiles omit this action. Only a validated daemon profile with a boolean `stop_button` set to true creates a [StopButton](src/qidi_child_lock/stop.py). No preview, trial or installer sends STOP. The optional target stays at (26, 201) with size 156 × 48 on the 480 × 272 panel. Contact onset is evaluated at the first complete evdev report for that slot after applying calibration. Holding or sliding into the target does not repeat the action. A new contact can request a stop during PIN verification or while a second contact is present. A press clears pending PIN entry and detaches its result.
+
+A dedicated worker sends an empty POST to `127.0.0.1:7125/printer/emergency_stop`. It shares no connection with telemetry and never uses an ordinary G-code queue, redirects or automatic retries. Only one request runs at a time. HTTP 200 with the expected JSON result within two seconds displays ACCEPTED. Other outcomes show NO ACK. Neither outcome proves physical standstill. A timeout cannot retract a request that has already reached the server. An unresponsive worker can prevent further submissions. The control is available only while its frame is displayed and the manager is running. It cannot provide independent access or satisfy hardware qualification.
 
 ## Display and persistence
 

@@ -42,16 +42,28 @@ def png(frame):
 
 
 class Demo:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, *, with_stop=False):
         self.clock = clock
         self.cfg = None
         self.scene = "Printing"
         self.unlocked = False
         self.relock_at = None
+        self.stop = ui.StopState.READY if with_stop else None
         self.hide()
 
     def choose(self, scene):
         self.scene = scene
+        if self.stop:
+            self.stop = ui.StopState.READY
+
+    def down(self, point):
+        if self.stop and ui.contains(ui.STOP, point):
+            self.stop = ui.StopState.DEMO
+            self.unlocked = False
+            self.relock_at = None
+            self.hide()
+            return None
+        return point
 
     def hide(self):
         self.until = None
@@ -107,6 +119,7 @@ class Demo:
             job=SCENES[self.scene],
             keypad=self.until is not None,
             unlocked=self.unlocked,
+            stop=self.stop,
         )
 
 
@@ -117,7 +130,7 @@ def run():
     window.title("Q2 Child Lock   /   Offline simulator")
     window.configure(bg="#101923")
     window.resizable(False, False)
-    model = Demo()
+    model = Demo(with_stop="--with-stop" in sys.argv)
     scale = 2 if window.winfo_screenwidth() >= 1080 and window.winfo_screenheight() >= 800 else 1
 
     def label(text, color):
@@ -139,7 +152,9 @@ def run():
         screen.delete("all")
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
-        if model.unlocked:
+        if model.stop is ui.StopState.DEMO:
+            hint.configure(text="Simulated STOP only. Choose a scene to reset.")
+        elif model.unlocked:
             hint.configure(text="Tap to lock again or wait 60 seconds.")
         else:
             hint.configure(
@@ -158,7 +173,9 @@ def run():
 
     def down(event):
         nonlocal start
-        start = (event.x // scale, event.y // scale)
+        start = model.down((event.x // scale, event.y // scale))
+        if start is None:
+            draw()
 
     def up(event):
         nonlocal start
@@ -174,6 +191,23 @@ def run():
             start = None
             draw()
         window.after(100, tick)
+
+    def toggle():
+        nonlocal start
+        start = None
+        model.stop = ui.StopState.READY if variant.get() else None
+        draw()
+
+    variant = tk.BooleanVar(value=model.stop is not None)
+    tk.Checkbutton(
+        window,
+        text="Show simulated STOP",
+        variable=variant,
+        command=toggle,
+        bg="#101923",
+        fg="white",
+        selectcolor="#263749",
+    ).pack(pady=5)
 
     for scene in SCENES:
         tk.Button(

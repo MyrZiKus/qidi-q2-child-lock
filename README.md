@@ -4,7 +4,16 @@ Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides t
 
 **Hardware status · unverified.** A non-presenting DRM TEST_ONLY request succeeded on one Q2. No on-device grab or visible display test has been performed. One-second telemetry cannot qualify the cold-idle trials. Continuous operation has only been exercised with simulated devices. It requires verified independent emergency access and preservation of emergency actions. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
-![480 by 272 software render with two masked digits](preview.png)
+## Choose the screen
+
+| Standard · default | With STOP · opt in |
+|---|---|
+| ![Status view](demo/printing.png) | ![Status view with one-touch STOP](demo/stop.png) |
+| The lock icon opens PIN entry. No printer commands. | One press can end a print and put Klipper in shutdown. No PIN or confirmation. |
+
+**[Windows, macOS and Linux installation guide](INSTALL.md)** · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
+
+Both editions run on Q2 Linux. The desktop launchers provide an offline preview, diagnosis, compatibility check, inactive installation and removal. Start the launcher without arguments for the menu. Installing does not lock the printer. **Neither edition is qualified for unattended use.**
 
 [Research and sources](RESEARCH.md) · [Architecture and failure modes](ARCHITECTURE.md) · [MIT license](LICENSE)
 
@@ -26,13 +35,13 @@ python -m pytest -q
 for file in scripts/*; do sh -n "$file" || exit 1; done
 ```
 
-Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The installed software uses only the Python standard library.
+Tests use simulated input, DRM and printer responses. They also exercise the Unix control socket, process signals and descriptor lifetime on Linux. No printer connection or root access is needed. The desktop tests also run separately with `python -m pytest desktop -q`. The installed software uses only the Python standard library.
 
 ### Interactive preview on a PC
 
 Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **No data** and **Fault**. A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-The resting screen shows status without action buttons. Only the small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. The preview has no STOP action. The service has no stop command and would intercept the stock touch path during capture. Keep it disabled without independently verified emergency access.
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Show simulated STOP** or pass `--with-stop` to preview the other edition. This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
 
 ![Proposed printing view using simulated values](demo/printing.png)
 
@@ -40,7 +49,7 @@ The resting screen shows status without action buttons. Only the small lock open
 
 ## Continuous mode and hardware limits
 
-The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **NO DATA** replaces invalid or expired readings. **FAULT** reports a known error. The preview and the daemon never send printer commands.
+The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **NO DATA** replaces invalid or expired readings. **FAULT** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
 
@@ -62,8 +71,8 @@ Every item below requires separate on-device work. Keep a record of firmware ver
 
 1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify emergency access independently. Record the original service state. Keep a trusted offline copy of this checkout for removal.
 2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display, a compatible XR24 plane and DRM object access without grabbing or painting. If no free legacy overlay is available, a single free cursor plane above the primary must pass an atomic TEST_ONLY request with a private 480×272 framebuffer. This does not switch the visible image. An unsupported or denied GET_LEASE check stops preflight. The runtime repeats the check on its own display descriptor before grabbing. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
-3. Only after preflight passes, `sudo sh scripts/install.sh --install` copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
-4. Install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Record `independent_stop_verified` as true only after physical verification. Leave all other verification flags false and retain the cold-idle policy. Files must be root-owned and private.
+3. Only after preflight passes, `sudo sh scripts/install.sh --install` (standard) or `sudo sh scripts/install.sh --install-with-stop` (STOP preset) copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
+4. The STOP installation already includes an unqualified profile. For the standard installation only, install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Record `independent_stop_verified` as true only after physical verification. Leave all other verification flags false and retain the cold-idle policy. Files must be root-owned and private.
 5. For the input-only proof, run `sudo qidi-child-lock poc`. The stock image remains visible. The grab lasts **at most ten seconds by design**, including preparation and drain. No autostart is involved. Keep hands away during transitions. Confirm a harmless test contact is suppressed, normal input resumes, and termination with Ctrl+C releases ownership. Verify on a benign screen that no residual action occurs. Confirm protocol B coordinates against known pixel positions, including edges and center. Record the measured affine `matrix` and only then set `input_verified` to true.
 6. Enter the candidate `plane` ID printed by preflight. Run `sudo qidi-child-lock display-test`. This separate bounded test displays the keypad and captures touches without accepting a PIN. Check visibility, colors, coverage, stock updates behind it and automatic restoration. On a supervised bench verify recovery on process death, including last-close behavior, before marking `overlay_verified` true. If cleanup, visibility or emergency access is uncertain, remove the extension.
 7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and independent stop access again after release.

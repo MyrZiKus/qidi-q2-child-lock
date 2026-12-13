@@ -8,6 +8,7 @@ from enum import Enum
 W, H = 480, 272
 PIN_TIMEOUT = 15
 OPEN_PIN = (20, 16, 48, 48)
+STOP = (26, 201, 156, 48)
 KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
@@ -30,6 +31,14 @@ FONT = dict(
 
 
 FONT["%"] = "19190204081313"
+
+
+class StopState(Enum):
+    READY = ""
+    SENDING = "SENDING"
+    ACK = "ACCEPTED"
+    FAILED = "NO ACK"
+    DEMO = "SIMULATED"
 
 
 class Notice(Enum):
@@ -81,12 +90,16 @@ def contains(bounds, point):
     return left <= x < left + w and top <= y < top + h
 
 
-def hit(tap, matrix, *, keypad=True):
+def screen_point(point, matrix):
     a, b, c, d, e, f = matrix
+    x, y = point
+    return a * x + b * y + c, d * x + e * y + f
+
+
+def hit(tap, matrix, *, keypad=True):
 
     def key(point):
-        x, y = point
-        u, v = a * x + b * y + c, d * x + e * y + f
+        u, v = screen_point(point, matrix)
         if not keypad:
             return "PIN" if contains(OPEN_PIN, (u, v)) else None
         for label, bounds in KEYS.items():
@@ -106,6 +119,7 @@ def render(
     keypad=True,
     checking=False,
     unlocked=False,
+    stop=None,
 ):
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
     pixels = bytearray(struct.pack("<I", bg) * (W * H))
@@ -138,6 +152,15 @@ def render(
 
     muted = 0x9DB1C3
 
+    def stop_control():
+        x, y, w, h = STOP
+        rect(x, y, w, h, 0xC52D3C, 8)
+        rect(x + 24, y + 16, 16, 16, white, 2)
+        text("STOP", x + 91, y + 14, white, 3)
+        if stop.value and not keypad:
+            feedback = 0xFF897C if stop is StopState.FAILED else white
+            text(stop.value, 313, 218, feedback)
+
     def progress(x, y, width, color):
         rect(x, y, width, 6, 0x354A5C, 3)
         filled = round(job.percent * width / 100)
@@ -157,6 +180,8 @@ def render(
         rect(12, 12, 456, 248, 0x182737, 12)
         if unlocked:
             text("UNLOCKED", 240, 125, white, 3)
+            if stop:
+                stop_control()
             return bytes(pixels)
 
         # The small outline shares a muted header with the model name.
@@ -173,15 +198,19 @@ def render(
         if job is None:
             text(notice.value if notice else "IDLE", 240, 139, 0xFF897C if notice else muted, 3)
         else:
-            text(job.state, 36 + (6 * len(job.state) - 1) * 2, 94, white, 4)
+            size = 3 if stop else 4
+            top = 80 if stop else 94
+            text(job.state, 36 + (6 * len(job.state) - 1) * size // 2, top, white, size)
             if job.state in ("PRINTING", "PAUSED", "FINISHED"):
                 percent = f"{job.percent}%"
-                text(percent, 444 - (6 * len(percent) - 1) * 2, 94, white, 4)
-                progress(36, 143, 408, color)
+                text(percent, 444 - (6 * len(percent) - 1) * size // 2, top, white, size)
+                progress(36, 114 if stop else 143, 408, color)
             for i, (name, value) in enumerate(readings):
                 cx = 100 + 140 * i
-                text(name, cx, 181, muted)
-                text(f"{value} C", cx, 209, white, 3)
+                text(name, cx, 135 if stop else 181, muted)
+                text(f"{value} C", cx, 159 if stop else 209, white, 3)
+        if stop:
+            stop_control()
         return bytes(pixels)
 
     rect(12, 12, 184, 248, 0x182737, 12)
@@ -189,15 +218,18 @@ def render(
         lock(104, 30)
         text(notice.value if notice else "CHILD LOCK", 104, 103, 0xFF897C if notice else white)
     else:
-        text(job.state, 104, 27, color)
+        text(job.state, 104, 22 if stop else 27, color)
         if job.state in ("PRINTING", "PAUSED", "FINISHED"):
-            text(f"{job.percent}%", 104, 51, white, 3)
-            progress(28, 83, 152, color)
+            text(f"{job.percent}%", 104, 42 if stop else 51, white, 3)
+            progress(28, 69 if stop else 83, 152, color)
         for i, (name, value) in enumerate(readings):
-            y = 104 + i * 25
+            y = 83 + i * 20 if stop else 104 + i * 25
             text(name, 29 + 6 * len(name), y, muted)
             text(f"{value:3} C", 151, y, white)
     dots_y, prompt_y = (157, 207) if job is None else (196, 228)
+    if stop:
+        dots_y, prompt_y = 148, 175
+        stop_control()
     for i in range(4):
         rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
     if draining:
@@ -206,6 +238,8 @@ def render(
         text("CHECKING", 104, prompt_y, accent)
     elif wrong:
         text("WRONG PIN", 104, prompt_y, 0xFF897C)
+    elif stop and stop.value:
+        text(stop.value, 104, prompt_y, 0xFF897C if stop is StopState.FAILED else white)
     else:
         text("ENTER PIN", 104, prompt_y, accent)
     for key, (x, y, w, h) in KEYS.items():
