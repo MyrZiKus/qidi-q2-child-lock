@@ -49,7 +49,7 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 
 ## Offline lock screen checks, 2026-12-13
 
-155 tests passed under WSL with Python 3.12 and pytest 8.4.2. The simulated event stream checks the hidden keypad, opening batch, timeout, reset and recovery when the renderer or verifier stalls. The desktop model covers six scenes and the same 156 × 48 pixel STOP target throughout PIN entry, errors and unlock. Pressing it clears entry and latches a simulated stop until the next scene selection. No test establishes physical stop delivery or whether a child will notice the control. The daemon still makes only read-only telemetry requests and does not provide a substitute STOP. Hardware eligibility is unchanged.
+155 tests passed under WSL with Python 3.12 and pytest 8.4.2. The simulated event stream checks the hidden keypad, opening batch, timeout, reset and recovery when the renderer or verifier stalls. The desktop model covers six scenes. The small lock at the upper left is the only control on the resting screen. Tests cover taps on the former STOP and keypad opener regions, drags over the icon boundary and repeated taps after the keypad opens. These checks do not establish physical stop delivery or whether a child will notice the icon. The daemon still makes only read-only telemetry requests and does not provide a substitute STOP. Hardware eligibility is unchanged.
 
 ## Follow-up on query timing
 

@@ -17,7 +17,7 @@ def preview():
 def click(model, rect):
     x, y, w, h = rect
     point = x + w // 2, y + h // 2
-    model.up(model.down(point), point)
+    model.up(point, point)
 
 
 def test_finished_relocks_and_clears_entry(preview):
@@ -45,47 +45,30 @@ def test_idle_timeout_discards_partial_pin(preview):
     assert model.expire() and not model.pin and model.until is None
 
 
-def test_simulated_stop_is_constant_and_fires_on_press(preview):
+def test_only_corner_opens_keypad(preview):
     model = preview["Demo"]()
-    x, y, w, h = ui.DEMO_STOP
-
-    def region(frame):
-        return b"".join(frame[4 * (i * ui.W + x) : 4 * (i * ui.W + x + w)] for i in range(y, y + h))
-
-    target = region(model.frame())
-    assert target != region(ui.render(keypad=False))
-    assert target != region(ui.render())
-    click(model, ui.OPEN_PIN)
-    for key in "4567":
-        click(model, ui.KEYS[key])
     for scene in preview["SCENES"]:
-        for state in ("rest", "entering", "wrong", "unlocked"):
-            model.choose(scene)
-            if state != "rest":
-                click(model, ui.OPEN_PIN)
-                click(model, ui.KEYS["4"])
-            if state in ("wrong", "unlocked"):
-                for key in "567" if state == "unlocked" else "000":
-                    click(model, ui.KEYS[key])
-                assert model.unlocked == (state == "unlocked")
-                assert model.wrong == (state == "wrong")
-            assert region(model.frame()) == target
-            assert model.down((x, y)) is None
-            assert model.stopped and not model.pin and not model.unlocked
-            model.up(None, (x, y))
-            click(model, ui.OPEN_PIN)
-            assert model.stopped and model.until is None
-            assert region(model.frame()) == target
+        model.choose(scene)
+        initial = model.frame()
+        for rect in [(26, 201, 156, 48), (246, 171, 184, 56), *ui.KEYS.values()]:
+            click(model, rect)
+            assert model.until is None and not model.pin
+        assert model.frame() == initial
+        click(model, ui.OPEN_PIN)
+        assert model.until is not None and not model.pin
+        click(model, ui.OPEN_PIN)
+        assert not model.pin
 
 
-def test_stop_edges_and_drag(preview):
-    x, y, w, h = ui.DEMO_STOP
+def test_corner_edges_and_drag(preview):
+    x, y, w, h = ui.OPEN_PIN
     model = preview["Demo"]()
     for point in [(x - 1, y), (x, y - 1), (x + w, y), (x, y + h)]:
-        model.up(model.down(point), (x, y))
-        assert not model.stopped
-    model.down((x + w - 1, y + h - 1))
-    assert model.stopped
+        model.up(point, (x, y))
+        model.up((x, y), point)
+        assert model.until is None
+    model.up((x, y), (x + w - 1, y + h - 1))
+    assert model.until is not None
 
 
 def test_preview_scene_switch_and_pin(preview):

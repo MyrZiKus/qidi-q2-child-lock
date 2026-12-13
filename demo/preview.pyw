@@ -47,7 +47,6 @@ class Demo:
 
     def choose(self, scene):
         self.scene = scene
-        self.stopped = False
         self.unlocked = False
         self.hide()
 
@@ -62,16 +61,8 @@ class Demo:
             return True
         return False
 
-    def down(self, point):
-        if ui.contains(ui.DEMO_STOP, point):
-            self.hide()
-            self.unlocked = False
-            self.stopped = True
-            return None
-        return point
-
     def up(self, start, end):
-        if start is None or self.stopped or self.expire():
+        if start is None or self.expire():
             return
         if self.unlocked:
             self.choose(self.scene)
@@ -80,7 +71,7 @@ class Demo:
         self.press(key)
 
     def press(self, key):
-        if not key or self.unlocked or self.stopped:
+        if not key or self.unlocked:
             return
         if self.until is None and key != "PIN":
             return
@@ -104,8 +95,6 @@ class Demo:
             self.wrong,
             job=SCENES[self.scene],
             keypad=self.until is not None,
-            demo=True,
-            stopped=self.stopped,
             unlocked=self.unlocked,
         )
 
@@ -139,15 +128,13 @@ def run():
         screen.delete("all")
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
-        if model.stopped:
-            hint.configure(text="Simulated stop. Select a scene to reset.")
-        elif model.unlocked:
+        if model.unlocked:
             hint.configure(text="Tap the screen to lock again.")
         else:
             hint.configure(
-                text="Use ENTER PIN to set a temporary four-digit PIN."
+                text="Tap the top-left lock to set a four-digit demo PIN."
                 if model.cfg is None
-                else "Enter your demo PIN to unlock. Close to forget it."
+                else "Tap the lock and enter your PIN. Close to forget it."
             )
 
     def choose(scene):
@@ -160,9 +147,7 @@ def run():
 
     def down(event):
         nonlocal start
-        start = model.down((event.x // scale, event.y // scale))
-        if start is None:
-            draw()
+        start = (event.x // scale, event.y // scale)
 
     def up(event):
         nonlocal start

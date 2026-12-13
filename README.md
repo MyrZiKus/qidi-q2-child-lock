@@ -1,6 +1,6 @@
 # QIDI Q2 Child Lock
 
-Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps **ENTER PIN**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Only cold, idle machines are eligible. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
+Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Only cold, idle machines are eligible. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
 **Hardware status · unverified.** No on-device grab or display test has been performed. Firmware serving object queries at one-second intervals cannot meet this build’s 650 ms renewal deadline. Keep the extension disabled on such systems. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
@@ -30,9 +30,9 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 ### Interactive preview on a PC
 
-Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap **ENTER PIN**, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes clears partial input and locks the preview, including on **Finished**. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
+Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes clears partial input and locks the preview, including on **Finished**. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-**Simulator only.** The outlined STOP in the lower left responds on press, even during PIN entry. Select a scene to reset the simulation. The service has no stop command and never draws this button. A software overlay intercepts the stock touch path. Keep the service disabled without independently verified emergency access.
+The resting screen shows status without action buttons. Only the small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. The preview has no STOP action. The service has no stop command and would intercept the stock touch path during capture. Keep it disabled without independently verified emergency access.
 
 ![Proposed printing view using simulated values](demo/printing.png)
 

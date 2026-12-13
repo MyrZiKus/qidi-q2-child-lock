@@ -6,8 +6,7 @@ from dataclasses import dataclass
 
 W, H = 480, 272
 PIN_TIMEOUT = 15
-OPEN_PIN = (246, 171, 184, 56)
-DEMO_STOP = (26, 201, 156, 48)
+OPEN_PIN = (20, 16, 48, 48)
 KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
@@ -90,12 +89,8 @@ def render(
     *,
     job=None,
     keypad=True,
-    demo=False,
-    stopped=False,
     unlocked=False,
 ):
-    if (stopped or unlocked) and not demo:
-        raise ValueError("Simulated states require the desktop demo")
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
     pixels = bytearray(struct.pack("<I", bg) * (W * H))
 
@@ -125,51 +120,63 @@ def render(
         rect(cx - 5, top + 31, 10, 10, bg, 5)
         rect(cx - 2, top + 36, 4, 12, bg)
 
-    rect(12, 12, 184, 248, 0x182737, 12)
-    if job is None:
-        if keypad and not stopped and not unlocked:
-            lock(104, 30)
-        else:
-            text("QIDI Q2", 104, 56, white, 3)
-        text("STOPPED" if stopped else ("IDLE" if demo else "CHILD LOCK"), 104, 103, white)
-        dots_y, prompt_y = (135, 165) if demo else (157, 207)
-    else:
+    muted = 0x9DB1C3
+
+    def progress(x, y, width, color):
+        rect(x, y, width, 6, 0x354A5C, 3)
+        filled = round(job.percent * width / 100)
+        if filled:
+            rect(x, y, filled, 6, color, min(3, filled // 2))
+
+    if job is not None:
         color = {"PAUSED": 0xFFD072, "HEATING": 0xFFAB70, "COOLING": 0x7FCCFF}.get(
             job.state, accent
         )
-        text("STOPPED" if stopped else job.state, 104, 23, 0xFF897C if stopped else color)
-        text(f"{job.percent}%", 104, 43, white, 3)
-        rect(28, 71, 152, 5, 0x354A5C, 2)
-        filled = round(job.percent * 1.52)
-        if filled:
-            rect(28, 71, filled, 5, color, min(2, filled // 2))
-        for i, (name, value) in enumerate(
-            (("NOZZLE", job.nozzle), ("BED", job.bed), ("CHAMBER", job.chamber))
-        ):
-            y = 86 + i * 20
-            text(name, 29 + 6 * len(name), y, 0xA8BECE)
-            text(f"{value:3} C", 151, y, white)
-        dots_y, prompt_y = 151, 176
-    if demo:
-        # Only the simulator owns a STOP action. Never paint a dummy on hardware.
-        x, y, w, h = DEMO_STOP
-        rect(x, y, w, h, 0xFF897C, 8)
-        rect(x + 2, y + 2, w - 4, h - 4, 0x182737, 6)
-        rect(x + 39, y + 17, 14, 14, 0xFF897C, 2)
-        text("STOP", 119, y + 17, white)
-    if stopped or unlocked or not keypad:
-        rect(208, 12, 260, 248, 0x182737, 12)
-        if stopped:
-            text("SIMULATED", 338, 99, white)
-            text("STOPPED", 338, 133, 0xFF897C, 3)
-        elif unlocked:
-            text("UNLOCKED", 338, 123, accent, 3)
+        readings = (("NOZZLE", job.nozzle), ("BED", job.bed), ("CHAMBER", job.chamber))
+
+    if not keypad:
+        rect(12, 12, 456, 248, 0x182737, 12)
+        if unlocked:
+            text("UNLOCKED", 240, 125, white, 3)
+            return bytes(pixels)
+
+        # The small outline shares a muted header with the model name.
+        # Its full touch area lies outside all twelve keypad targets.
+        x, y, w, h = OPEN_PIN
+        cx, cy = x + w // 2, y + h // 2
+        rect(cx - 6, cy - 11, 12, 14, muted, 6)
+        rect(cx - 4, cy - 9, 8, 11, 0x182737, 4)
+        rect(cx - 9, cy - 2, 18, 13, muted, 3)
+        rect(cx - 7, cy, 14, 9, 0x182737, 2)
+        rect(cx - 1, cy + 2, 2, 5, muted)
+        text("QIDI Q2", 106, 33, muted)
+        rect(36, 67, 408, 1, 0x354A5C)
+        if job is None:
+            text("IDLE", 240, 139, muted, 3)
         else:
-            lock(338, 49)
-            text("LOCKED", 338, 125, white)
-            rect(*OPEN_PIN, panel, 9)
-            text("ENTER PIN", 338, 192, white)
+            text(job.state, 36 + (6 * len(job.state) - 1) * 2, 94, white, 4)
+            percent = f"{job.percent}%"
+            text(percent, 444 - (6 * len(percent) - 1) * 2, 94, white, 4)
+            progress(36, 143, 408, color)
+            for i, (name, value) in enumerate(readings):
+                cx = 100 + 140 * i
+                text(name, cx, 181, muted)
+                text(f"{value} C", cx, 209, white, 3)
         return bytes(pixels)
+
+    rect(12, 12, 184, 248, 0x182737, 12)
+    if job is None:
+        lock(104, 30)
+        text("CHILD LOCK", 104, 103, white)
+    else:
+        text(job.state, 104, 27, color)
+        text(f"{job.percent}%", 104, 51, white, 3)
+        progress(28, 83, 152, color)
+        for i, (name, value) in enumerate(readings):
+            y = 104 + i * 25
+            text(name, 29 + 6 * len(name), y, muted)
+            text(f"{value:3} C", 151, y, white)
+    dots_y, prompt_y = (157, 207) if job is None else (196, 228)
     for i in range(4):
         rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
     if draining:
