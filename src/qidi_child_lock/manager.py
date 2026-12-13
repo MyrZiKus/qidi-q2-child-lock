@@ -1,36 +1,16 @@
 """Input state machine with a separate expiring evdev owner. Forced release takes priority over draining."""
 
 import logging
-import threading
 import time
 from collections import deque
 
 from . import config, ui
+from .panel import QUIET, PinCheck
 from .safety import MAX_AGE, LocalLease
 from .touch import ContactActive
 
-QUIET = 0.25
 POLL = 0.25
-PIN_BUDGET = 4.0
 MAX_PENDING_EVENTS = 4096
-
-
-class PinCheck:
-    """One result for one attempt. The worker has no access to the manager."""
-
-    def __init__(self, cfg, digits, clock):
-        self.deadline = clock() + PIN_BUDGET
-        self.valid = None
-
-        def verify():
-            try:
-                self.valid = config.verify(cfg, digits)
-            except Exception:
-                # Never put exceptions containing user data in the thread log.
-                pass
-
-        self.worker = threading.Thread(target=verify, daemon=True)
-        self.worker.start()
 
 
 class Manager:

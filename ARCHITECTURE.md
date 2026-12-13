@@ -29,6 +29,16 @@ A grab requires a monotonic timestamp from the selected policy. The input proces
 
 The service uses [mixed termination](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html) to give the manager a chance to drain normally before the final group kill. The two-second systemd watchdog and ten-second trial alarm are additional limits. The shorter input timer applies to both modes. See the [failure audit and measurement procedure](QUALIFICATION.md).
 
+## Cooperative panel
+
+`panel.ActionLock` runs in a cooperating UI. It has no evdev, framebuffer, network or command interface. The host keeps its existing emergency controls visible and operable outside the filter, including while the keypad is displayed or a PIN is being verified. The guard must never wrap an emergency callback or decide its identity from pixel coordinates.
+
+1. For each ordinary action, call `begin(widget)` on press and pass the returned token to `finish(widget, token)` before invoking the action on release. Use the same live widget object. Only a true result permits dispatch. Cancel on drag outside, navigation, another contact or widget reuse. Bind every ordinary command, including repeated, long-press and alternate input paths. An action fired on press cannot be protected by checking its release.
+2. Route keypad keys to `key`. Call `tick(contacts=...)` on the UI thread with current contact state. A successful asynchronous PIN check requires a fresh quiet period before a new action. Outstanding gestures cannot survive relocking. A stalled or cancelled verification cannot open the panel.
+3. Use a monotonic timer. An accepted ordinary action refreshes inactivity. Job state, redraws and missing telemetry do not grant access or refresh the timer. The demo displays a throwaway code for testing only.
+
+The stock Q2 client reads Goodix directly. This library cannot register itself with that process. The demo is a separate host. The exclusive daemon retains its existing qualification checks and uses only the shared PIN worker.
+
 ## Continuous operation
 
 The service chooses a policy once after profile validation. An omitted mode selects `cold-idle`. The daemon and the isolated `local-test` trial accept `continuous`. Every capture mode checks firmware and preservation of emergency routing. Continuous operation also requires calibration, overlay verification and supervised active-state validation. A changed profile stops the session. No such setup has been demonstrated on the observed machine.

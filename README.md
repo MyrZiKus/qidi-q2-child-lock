@@ -49,13 +49,19 @@ The small lock opens the keypad. Its 48 × 48 touch area sits outside every numb
 
 [Idle](demo/idle.png) · [Keypad during printing](demo/keypad.png) · [Finished](demo/finished.png)
 
+### Test action filtering on a PC
+
+Run `python demo/preview.pyw --panel` for the offline panel prototype. Select **Finished**, press **Unload** and verify that it is blocked. Try **STOP** before and during PIN entry. The simulated host receives STOP directly. Enter the temporary demo PIN shown in this window. After the last contact clears, **Unload** should be allowed. Press **Lock now** or wait 60 seconds after the last accepted action. No printer connection or real commands are involved.
+
+This mode demonstrates [action filtering](ARCHITECTURE.md#cooperative-panel). It needs a UI that can call the filter before ordinary actions. No supported adapter was identified for the observed stock Q2 client. Installing the module alone leaves the stock UI unchanged.
+
 ## Continuous mode and hardware limits
 
 The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **NO DATA** replaces invalid or expired readings. **FAULT** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
 
-**Keep the service disabled on the observed Q2.** An exclusive grab would suppress the stock emergency action. The current implementation cannot meet the stock-panel requirement. Version 0.2.0a4 drops the separate hardware attestation. All capture modes check emergency routing, and continuous mode also checks active-state validation. A profile cannot restore a blocked control. The example remains unqualified and defaults to cold-idle. The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
+**Keep the service disabled on the observed Q2.** An exclusive grab would suppress the stock emergency action. The current implementation cannot meet the stock-panel requirement. Version 0.2.0a4 dropped the separate hardware attestation. All capture modes check emergency routing, and continuous mode also checks active-state validation. A profile cannot restore a blocked control. The example remains unqualified and defaults to cold-idle. The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
 
 ## Read-only diagnosis
 

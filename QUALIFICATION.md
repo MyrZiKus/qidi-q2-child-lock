@@ -8,6 +8,10 @@
 
 The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Version 0.2.0a4 removes the hardware-specific field. All capture modes check `emergency_route_verified`. An earlier profile with obsolete fields is rejected before the input owner starts.
 
+## Cooperative panel trial · 2026-12-13
+
+The offline panel exercises blocking unload, move and cancel actions while the host handles its simulated STOP directly. Testing a software callback does not validate physical emergency access. A stock Q2 on 01.01.02.01 reads the Goodix event node directly. No supported application callback for this guard was identified. The Linux [exclusive grab](https://docs.kernel.org/driver-api/input.html#c.input_grab_device) cannot reserve just one control for another reader. The cooperative panel library therefore remains disconnected from the vendor UI. Do not qualify the exclusive daemon from these results.
+
 ## Hazards and design options
 
 A child may tap repeatedly, drag, use multiple fingers, hold a contact across an unlock or touch the screen while a remote job starts. Adults must still see machine state, faults and emergency controls. The keypad is an accidental-input barrier. Anyone with administrative access can reset the verifier. Keep children physically separated from the machine.

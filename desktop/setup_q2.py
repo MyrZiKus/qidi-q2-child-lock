@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = "__init__ cli config display manager owner runtime safety status stop touch ui".split()
+MODULES = "__init__ cli config display manager owner panel runtime safety status stop touch ui".split()
 FILES = (
     "scripts/diagnose.sh",
     "scripts/install.sh",

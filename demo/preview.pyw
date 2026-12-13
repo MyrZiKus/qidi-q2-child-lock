@@ -123,6 +123,105 @@ class Demo:
         )
 
 
+def run_panel():
+    """Simulate an application that already owns its controls. No device I/O."""
+    import secrets
+    import tkinter as tk
+
+    from qidi_child_lock.panel import ActionLock
+
+    root = tk.Tk()
+    root.title("Q2   /   Host controls   /   Offline")
+    root.configure(bg="#101923", padx=22, pady=18)
+    code = f"{secrets.randbelow(10000):04d}"
+    guard = ActionLock(config.change_pin(dict(config.DEFAULT, auto=True), code))
+    held = set()
+    message = tk.StringVar(value="No action")
+    state = tk.StringVar()
+    scene = tk.StringVar(value="Idle")
+
+    def label(**kw):
+        tk.Label(root, fg="#e1edf6", bg="#101923", font=("Segoe UI", 12), **kw).pack(pady=5)
+
+    def row():
+        box = tk.Frame(root, bg="#101923")
+        box.pack(pady=3)
+        return box
+
+    def button(box, name, width=10, color="#263749", **kw):
+        b = tk.Button(
+            box,
+            text=name,
+            width=width,
+            bg=color,
+            fg="white",
+            relief="flat",
+            font=("Segoe UI", 11),
+            **kw,
+        )
+        b.pack(side="left", padx=3, ipady=5)
+        return b
+
+    label(text="OFFLINE   /   NO PRINTER CONNECTION")
+    label(text=f"Temporary demo PIN   {code}     ·     Auto-lock   60 s")
+    modes = row()
+    for name in ("Idle", "Printing", "Finished", "No data"):
+
+        def select(n=name):
+            scene.set(n)
+            guard.cancel()
+
+        button(modes, name, command=select)
+    label(textvariable=state)
+    controls = row()
+
+    def ordinary(name):
+        widget = button(controls, name, width=12)
+        ticket = None
+
+        def press(_):
+            nonlocal ticket
+            ticket = guard.begin(widget)
+
+        def release(event):
+            nonlocal ticket
+            inside = widget.winfo_containing(event.x_root, event.y_root) is widget
+            allowed = guard.finish(widget if inside else None, ticket)
+            ticket = None
+            message.set(name + ("  /  allowed in simulator" if allowed else "  /  blocked"))
+
+        widget.bind("<ButtonPress-1>", press)
+        widget.bind("<ButtonRelease-1>", release)
+
+    for name in ("Unload", "Move", "Cancel print"):
+        ordinary(name)
+
+    # The host owns this callback. It never consults a lock, PIN, or status feed.
+    stop = button(controls, "STOP", width=8, color="#963d3d")
+    stop.bind("<ButtonPress-1>", lambda _: message.set("Host STOP  /  simulated"))
+    label(textvariable=message)
+    for keys in ("123", "456", "789", "C0<"):
+        keys_row = row()
+        for digit in keys:
+            button(keys_row, digit, command=lambda d=digit: guard.key(d))
+    button(row(), "Lock now", width=32, command=guard.lock)
+    root.bind_all("<ButtonPress-1>", lambda e: held.add(e.num), add="+")
+    root.bind_all("<ButtonRelease-1>", lambda e: held.discard(e.num), add="+")
+
+    def refresh():
+        guard.tick(contacts=bool(held))
+        status = "LOCKED" if guard.locked else "OPEN"
+        if guard.checking:
+            status = "Checking"
+        elif guard.wrong:
+            status = "Incorrect PIN"
+        state.set(f"{scene.get()}    /    {status}    {'●' * guard.count}")
+        root.after(40, refresh)
+
+    refresh()
+    root.mainloop()
+
+
 def run():
     import tkinter as tk
 
@@ -227,4 +326,7 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    if "--panel" in sys.argv:
+        run_panel()
+    else:
+        run()
