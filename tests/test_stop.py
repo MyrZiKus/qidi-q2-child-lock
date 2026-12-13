@@ -194,5 +194,5 @@ def test_profiles_only_differ_by_stop():
             config.profile(p, "1.2", "daemon")
     with pytest.raises(ValueError):
         config.profile(
-            dict(a, firmware="1.2", independent_stop_verified=True, stop_button=1), "1.2", "poc"
+            dict(a, firmware="1.2", emergency_route_verified=True, stop_button=1), "1.2", "poc"
         )

@@ -22,14 +22,12 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         firmware="1.2",
         plane=13,
         matrix=[1, 0, 0, 0, 1, 0],
-        independent_stop_verified=True,
+        emergency_route_verified=True,
         input_verified=True,
         overlay_verified=True,
     )
     if reason == "continuous":
-        profile.update(
-            mode="continuous", emergency_route_verified=True, active_states_verified=True
-        )
+        profile.update(mode="continuous", active_states_verified=True)
     monkeypatch.setattr(config, "ROOT", tmp_path)
     monkeypatch.setattr(config, "PROFILE", tmp_path / "profile.json")
     monkeypatch.setattr(config, "CONFIG", tmp_path / "config.json")
@@ -88,7 +86,7 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
             config.PROFILE.write_text("{}")
         elif reason == "numeric-flag":
             # 1 == True in Python, but JSON numbers are invalid attestations.
-            config.PROFILE.write_text(json.dumps(dict(profile, independent_stop_verified=1)))
+            config.PROFILE.write_text(json.dumps(dict(profile, emergency_route_verified=1)))
         elif reason == "bad-frame":
             corrupt.set()
         else:

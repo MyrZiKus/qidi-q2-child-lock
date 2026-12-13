@@ -10,7 +10,7 @@
 | ![PIN entry](demo/keypad.png) | ![PIN entry with STOP](demo/stop-keypad.png) |
 | Small lock at top left. No command to stop the printer. | The lower-left button can interrupt a job on the first touch, including during PIN entry. |
 
-The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can press it. There is no confirmation, delay or PIN for this action. The button depends on the panel, guard and printer software. Both variants currently use the same exclusive input driver, which requires an independently verified emergency path. Exclusive capture suppresses stock touchscreen actions. **If a separate emergency path and access to required emergency controls are unverified, use only preview and diagnosis.** See [qualification limits](QUALIFICATION.md).
+The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can press it. There is no confirmation, delay or PIN for this action. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver. Exclusive capture suppresses stock touchscreen actions. **If stock emergency controls cannot be reached during capture, use only preview and diagnosis.** Version 0.2.0a4 requires a fresh profile and rejects obsolete fields. See [qualification limits](QUALIFICATION.md).
 
 ## 1. Prepare your computer
 
@@ -22,7 +22,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a3.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a3.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a3.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a4.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a4.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a4.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 

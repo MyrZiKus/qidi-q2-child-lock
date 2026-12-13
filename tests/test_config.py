@@ -44,18 +44,42 @@ def test_gates():
         firmware="01.01.02.01",
         plane=13,
         matrix=[1, 0, 0, 0, 1, 0],
-        independent_stop_verified=True,
+        emergency_route_verified=True,
         input_verified=True,
         overlay_verified=True,
     )
     for stage in ("poc", "display-test", "daemon"):
         assert config.profile(p, p["firmware"], stage)
-        for key in ("firmware", "independent_stop_verified"):
+        for key in ("firmware", "emergency_route_verified"):
             with pytest.raises(ValueError):
                 config.profile(dict(p, **{key: False}), p["firmware"], stage)
     for key in ("input_verified", "overlay_verified", "plane", "matrix"):
         with pytest.raises((ValueError, TypeError)):
             config.profile(dict(p, **{key: False}), p["firmware"], "daemon")
+
+
+@pytest.mark.parametrize("stage", ["poc", "display-test", "daemon", "local-test"])
+@pytest.mark.parametrize("button", [False, True])
+def test_stock_controls_required_before_capture(stage, button):
+    profile = dict(
+        firmware="1.2",
+        mode="continuous" if stage in ("daemon", "local-test") else "cold-idle",
+        active_states_verified=True,
+        stop_button=button,
+        plane=13,
+        matrix=[1, 0, 0, 0, 1, 0],
+        input_verified=True,
+        overlay_verified=True,
+    )
+    with pytest.raises(ValueError, match="stock emergency"):
+        config.profile(profile, "1.2", stage)
+    for bad in (False, None, 1, "true"):
+        with pytest.raises(ValueError, match="stock emergency"):
+            config.profile(dict(profile, emergency_route_verified=bad), "1.2", stage)
+    profile["emergency_route_verified"] = True
+    assert config.profile(profile, "1.2", stage) == profile
+    with pytest.raises(ValueError, match="Unsupported profile"):
+        config.profile(dict(profile, independent_stop_verified=False), "1.2", stage)
 
 
 def test_no_argv(monkeypatch, capsys):

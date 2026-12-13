@@ -119,16 +119,16 @@ def test_live_veto_releases_before_next_renewal(manager, monkeypatch, clock):
     manager.touch.release.assert_called_once()
 
 
-@pytest.mark.parametrize("stage", ["poc", "display-test"])
+@pytest.mark.parametrize("stage", ["poc", "display-test", "daemon", "local-test"])
 def test_unqualified_profile_still_refused(stage, monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "platform_check", lambda: "1.2")
     monkeypatch.setattr(runtime.config, "ROOT", tmp_path)
     monkeypatch.setattr(
-        runtime.config, "read", lambda _: dict(firmware="1.2", independent_stop_verified=False)
+        runtime.config, "read", lambda _: dict(firmware="1.2", emergency_route_verified=False)
     )
     owner = Mock(side_effect=AssertionError)
     monkeypatch.setattr(runtime, "InputOwner", owner)
-    with pytest.raises(ValueError, match="independent"):
+    with pytest.raises(ValueError, match="stock emergency"):
         runtime.run(stage)
     owner.assert_not_called()
 
@@ -139,7 +139,6 @@ def test_local_trial_never_contacts_moonraker(monkeypatch, tmp_path, clock, mana
         mode="continuous",
         plane=13,
         matrix=[1, 0, 0, 0, 1, 0],
-        independent_stop_verified=True,
         input_verified=True,
         overlay_verified=True,
         active_states_verified=True,

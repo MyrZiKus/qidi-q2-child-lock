@@ -55,6 +55,49 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     assert m.state == "locked"
 
 
+@pytest.mark.parametrize("state", ["standby", "printing", "complete", None])
+def test_relock_after_pin_and_last_stock_touch(continuous, clock, sample, finish_pin, state):
+    """A job transition or a lost feed must not restart the user's idle timer."""
+    m = continuous
+    m.step()
+    assert m.state == "locked"
+    m.key("PIN")
+    for digit in "0428":
+        m.key(digit)
+    finish_pin(m)
+    clock.return_value += 0.25
+    m.step()
+    assert m.state == "open"
+
+    clock.return_value += 59
+    m.touch.read.return_value = [(1, 330, 1), (0, 0, 0)]
+    m.step()
+    clock.return_value += 2
+    m.touch.read.return_value = [(1, 330, 0), (0, 0, 0)]
+    m.step()
+    assert m.state == "open"
+    m.touch.read.return_value = []
+    clock.return_value += 59.75
+    if state is None:
+        m.feed.fetch = Mock(side_effect=TimeoutError)
+    else:
+        sample["eventtime"] = clock()
+        sample["status"]["print_stats"]["state"] = state
+        sample["status"]["virtual_sdcard"].update(is_active=state == "printing", progress=0.5)
+    m.feed.poll()
+    m.step()
+    assert m.state == "open"
+    clock.return_value += 0.25
+    m.step()
+    assert m.state == "locked"
+    assert m.touch.grab.call_count == 2
+    if state is None:
+        assert m.view is ui.Notice.UNAVAILABLE
+    else:
+        labels = {"standby": "IDLE", "printing": "PRINTING", "complete": "FINISHED"}
+        assert m.view.state == labels[state]
+
+
 @pytest.mark.parametrize("state", ["printing", "paused", "complete", "standby"])
 def test_lock_during_each_state(continuous, sample, state):
     sample["status"]["print_stats"]["state"] = state
@@ -201,7 +244,6 @@ def test_qualification_is_separate_and_trials_never_use_continuous():
         matrix=[1, 0, 0, 0, 1, 0],
         input_verified=True,
         overlay_verified=True,
-        independent_stop_verified=True,
         active_states_verified=True,
         emergency_route_verified=True,
     )

@@ -6,7 +6,7 @@
 
 ## Product requirement revised 2026-12-13
 
-The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Its activation checks still apply.
+The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Version 0.2.0a4 removes the hardware-specific field. All capture modes check `emergency_route_verified`. An earlier profile with obsolete fields is rejected before the input owner starts.
 
 ## Hazards and design options
 
@@ -88,7 +88,7 @@ On a Windows computer a ten-second reader exercise with live Q2 GET responses pr
 Each item requires owner permission and supervised testing. Begin with metadata only. Never conduct a capture trial on a busy, heating, cooling or paused printer. Do not create a dangerous state for verification.
 
 - [ ] Record model, firmware, native lock behavior, cancel and emergency paths, stock client descriptors, touch routing and actual display ownership. Check for additional input sources and client changes.
-- [ ] For this driver, verify the existing independent-stop attestation before testing. It must remain immediately accessible without PIN, network, screen, lock process or a functioning OS. SSH, Moonraker, a power switch by itself and a profile flag are inadequate evidence. Stop at diagnosis if absent.
+- [ ] Verify that the lock preserves immediate access to the stock emergency controls without entering the PIN. A software button, a power switch or a profile flag cannot demonstrate that stock touches still reach their destination. Stop at diagnosis if the driver intercepts them.
 - [ ] On a cold, idle bench verify overlay visibility, touch calibration, single and multi-contact behavior, clean release, physical UI restoration and absence of unintended taps. Test startup, cancellation, process death and safe recovery with supervision.
 - [ ] Measure input ownership loss and actual UI recovery under representative load. Verify that no stock emergency action is ever intercepted. Record version, timing method and worst case. Restore and verify normal operation after each trial.
 - [ ] Exercise active transitions, disconnected telemetry, errors and repeated remote starts on a simulator or safe dedicated test fixture. Verify visibility of progress, temperatures, warnings and all required controls, and continued remote operation.
