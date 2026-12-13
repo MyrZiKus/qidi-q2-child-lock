@@ -8,6 +8,8 @@ Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides t
 
 ## Choose the screen
 
+Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the left column keeps the current status, progress and temperatures visible when available. **Сброс** clears all entered digits. The backspace icon removes one digit. [Artwork and rebuild instructions](ARCHITECTURE.md#panel-artwork).
+
 | Standard · default | With STOP · opt in |
 |---|---|
 | ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
@@ -41,9 +43,9 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 ### Interactive preview on a PC
 
-Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **No data** and **Fault**. A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
+Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **Нет данных** (no data) and **Ошибка** (fault). A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Show simulated STOP** or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Показать кнопку «Стоп»** (simulated STOP) or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
 
 ![Proposed printing view using simulated values](demo/printing.png)
 
@@ -57,7 +59,7 @@ This mode demonstrates [action filtering](ARCHITECTURE.md#cooperative-panel). It
 
 ## Continuous mode and hardware limits
 
-The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **NO DATA** replaces invalid or expired readings. **FAULT** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
+The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **Нет данных** replaces invalid or expired readings. **Ошибка** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
 
@@ -114,7 +116,7 @@ sudo qidi-child-lock unlock
 sudo qidi-child-lock status
 ```
 
-Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The X key deletes one digit. CLEAR resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
+Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The backspace icon deletes one digit. **Сброс** resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
 
 | Command with sudo | Effect |
 |---|---|

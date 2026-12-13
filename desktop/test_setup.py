@@ -72,6 +72,7 @@ def test_ssh_package_and_integrity(monkeypatch, tmp_path, variant):
         assert call.kwargs["check"]
     blob = upload.kwargs["input"]
     assert len(blob) < 512 * 1024
+    assert "src/qidi_child_lock/art.py" in json.loads(blob)
     command = shlex.split(execute.args[0][-1])
     i = command.index("-c")
     assert command[i + 1] == (ROOT / "desktop/on_q2.py").read_text(encoding="utf-8")

@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The 0.2.0a6 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The lock screen and its desktop preview are in Russian. The installer menus are in English. The 0.2.0a7 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -24,7 +24,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a6.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a6.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a6.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a7.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a7.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a7.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 
@@ -68,10 +68,10 @@ The standard install leaves the profile absent. The STOP install places an **unq
 
 Hold one finger inside the button until the ring fills. Releasing early, leaving the button or adding a second contact cancels the hold. Sliding back in cannot resume it. A completed hold sends at most one request. The cooperative panel demonstration has a separate host-owned STOP that stays immediate. The overlay never changes a native control's timing.
 
-- **SIMULATED** appears in the PC preview. No request was sent.
-- **SENDING** means one local request is pending. Repeated taps during that request do not create more requests.
-- **ACCEPTED** means Moonraker replied successfully. Verify the physical machine independently.
-- **NO ACK** means the result is unknown. A delayed request may still take effect. Use independent emergency controls when needed. The guard never retries automatically.
+- **Имитация** (simulated) appears in the PC preview. No request was sent.
+- **Отправляем…** (sending) means one local request is pending. Repeated taps during that request do not create more requests.
+- **Запрос принят** (accepted) means Moonraker replied successfully. Verify the physical machine independently.
+- **Нет ответа** (no acknowledgement) means the result is unknown. A delayed request may still take effect. Use independent emergency controls when needed. The guard never retries automatically.
 
 ## Remove or change variants
 

@@ -41,7 +41,7 @@ created_config=1
 if [ "$1" = --install-with-stop ]; then
     install -m 0600 config/profile.stop.example.json "$etc/profile.json"
 fi
-for module in __init__ cli config display manager owner panel runtime safety status stop touch ui; do
+for module in __init__ art cli config display manager owner panel runtime safety status stop touch ui; do
     install -m 0644 "src/qidi_child_lock/$module.py" "$app/qidi_child_lock/"
 done
 install -m 0755 scripts/qidi-child-lock "$cli"

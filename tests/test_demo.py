@@ -133,6 +133,45 @@ def test_demo_snapshots_show_current_controls(preview):
     for key in "12":
         click(model, ui.KEYS[key])
     assert pixels(preview["png"](model.frame())) == pixels((root / "keypad.png").read_bytes())
+    for name, frame in preview["snapshots"]():
+        assert pixels(preview["png"](frame)) == pixels((root / f"{name}.png").read_bytes())
+
+
+@pytest.mark.parametrize("keypad", [False, True])
+@pytest.mark.parametrize("stop", [None, *ui.StopState])
+def test_panel_extremes(preview, keypad, stop):
+    # The longest numbers, missing data and stop responses must fit without
+    # painting over any keypad target. XR24 leaves the fourth byte unused.
+    jobs = [
+        None,
+        *ui.Notice,
+        ui.JobView("BUSY", 0, 0, 0, 0),
+        ui.JobView("STANDBY", 0, 999, 999, 999),
+    ]
+    jobs += [
+        ui.JobView(job.state, 100, 999, 999, 999)
+        for job in preview["SCENES"].values()
+        if isinstance(job, ui.JobView)
+    ]
+    for job in jobs:
+        frame = ui.render(4, job=job, keypad=keypad, stop=stop)
+        assert len(frame) == ui.W * ui.H * 4
+        assert frame[3::4] == bytes(ui.W * ui.H)
+        if keypad:
+            for key, (x, y, w, h) in ui.KEYS.items():
+                target = b"".join(
+                    frame[(i * ui.W + x) * 4 : (i * ui.W + x + w) * 4] for i in range(y, y + h)
+                )
+                assert target == ui.bitmap("key" + key)
+
+
+def test_stop_progress_and_feedback():
+    rings = {ui.bitmap(f"ring{step}") for step in range(ui.STOP_STEPS + 1)}
+    assert len(rings) == ui.STOP_STEPS + 1
+    for keypad in (False, True):
+        assert len({ui.render(keypad=keypad, stop=state) for state in ui.StopState}) == len(
+            ui.StopState
+        )
 
 
 @pytest.mark.parametrize(

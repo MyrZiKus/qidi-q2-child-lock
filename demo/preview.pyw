@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from qidi_child_lock import config, ui  # noqa: E402
 
 SCENES = {
-    "Idle": None,
+    "Idle": ui.JobView("IDLE", 0, 34, 28, 27),
     "Heating": ui.JobView("HEATING", 0, 192, 60, 31),
     "Printing": ui.JobView("PRINTING", 62, 245, 75, 37),
     "Paused": ui.JobView("PAUSED", 62, 210, 75, 37),
@@ -18,6 +18,18 @@ SCENES = {
     "Finished": ui.JobView("FINISHED", 100, 32, 29, 26),
     "No data": ui.Notice.UNAVAILABLE,
     "Fault": ui.Notice.FAULT,
+}
+
+
+SCENE_NAMES = {
+    "Idle": "Простой",
+    "Heating": "Нагрев",
+    "Printing": "Печать",
+    "Paused": "Пауза",
+    "Cooling": "Остывание",
+    "Finished": "Готово",
+    "No data": "Нет данных",
+    "Fault": "Ошибка",
 }
 
 
@@ -132,6 +144,25 @@ class Demo:
         )
 
 
+def snapshots():
+    """Named review frames, with synthetic temperatures and no PIN material."""
+    for scene in ("Idle", "Printing", "Finished"):
+        yield scene.lower(), ui.render(job=SCENES[scene], keypad=False)
+    job = SCENES["Printing"]
+    yield "keypad", ui.render(2, job=job)
+    for name, keypad, progress in (
+        ("stop", False, 0),
+        ("stop-keypad", True, 0),
+        ("stop-hold", True, 20),
+    ):
+        yield (
+            name,
+            ui.render(
+                2 if keypad else 0, job=job, keypad=keypad, stop=ui.StopState.READY, hold=progress
+            ),
+        )
+
+
 def run_panel():
     """Simulate an application that already owns its controls. No device I/O."""
     import secrets
@@ -141,7 +172,7 @@ def run_panel():
 
     root = tk.Tk()
     root.title("Q2   /   Host controls   /   Offline")
-    root.configure(bg="#101923", padx=22, pady=18)
+    root.configure(bg="#10151e", padx=22, pady=18)
     code = f"{secrets.randbelow(10000):04d}"
     guard = ActionLock(config.change_pin(dict(config.DEFAULT, auto=True), code))
     held = set()
@@ -150,10 +181,10 @@ def run_panel():
     scene = tk.StringVar(value="Idle")
 
     def label(**kw):
-        tk.Label(root, fg="#e1edf6", bg="#101923", font=("Segoe UI", 12), **kw).pack(pady=5)
+        tk.Label(root, fg="#e1edf6", bg="#10151e", font=("Segoe UI", 12), **kw).pack(pady=5)
 
     def row():
-        box = tk.Frame(root, bg="#101923")
+        box = tk.Frame(root, bg="#10151e")
         box.pack(pady=3)
         return box
 
@@ -235,22 +266,22 @@ def run():
     import tkinter as tk
 
     window = tk.Tk()
-    window.title("Q2 Child Lock   /   Offline simulator")
-    window.configure(bg="#101923")
+    window.title("Q2 Child Lock   /   Предпросмотр")
+    window.configure(bg="#10151e")
     window.resizable(False, False)
     model = Demo(with_stop="--with-stop" in sys.argv)
     scale = 2 if window.winfo_screenwidth() >= 1080 and window.winfo_screenheight() >= 800 else 1
 
     def label(text, color):
-        view = tk.Label(window, text=text, fg=color, bg="#101923", font=("Segoe UI", 11))
+        view = tk.Label(window, text=text, fg=color, bg="#10151e", font=("Segoe UI", 11))
         view.pack(pady=5)
         return view
 
-    label("SIMULATED DATA    /    NO PRINTER CONNECTION", "#23c2f3")
-    buttons = tk.Frame(window, bg="#101923")
+    label("Демонстрация    /    Без подключения к принтеру", "#75bcff")
+    buttons = tk.Frame(window, bg="#10151e")
     buttons.pack()
     screen = tk.Canvas(
-        window, width=ui.W * scale, height=ui.H * scale, highlightthickness=0, bg="#101923"
+        window, width=ui.W * scale, height=ui.H * scale, highlightthickness=0, bg="#10151e"
     )
     screen.pack()
     hint = label("", "#f5faff")
@@ -261,16 +292,16 @@ def run():
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
         if model.hold.progress:
-            hint.configure(text="Hold for 2 seconds. Release or move away to cancel.")
+            hint.configure(text="Держите 2 с. Для отмены отпустите или уведите палец.")
         elif model.stop is ui.StopState.DEMO:
-            hint.configure(text="Simulated STOP only. Choose a scene to reset.")
+            hint.configure(text="Имитация остановки. Выберите режим для сброса.")
         elif model.unlocked:
-            hint.configure(text="Tap to lock again or wait 60 seconds.")
+            hint.configure(text="Коснитесь экрана для блокировки или подождите 60 с.")
         else:
             hint.configure(
-                text="Tap the top-left lock to set a four-digit demo PIN."
+                text="Нажмите замок слева вверху и задайте тестовый PIN из 4 цифр."
                 if model.cfg is None
-                else "Tap the lock and enter your PIN. Close to forget it."
+                else "Нажмите замок и введите PIN. Закрытие окна сбросит код."
             )
 
     def choose(scene):
@@ -278,7 +309,7 @@ def run():
         start = None
         model.choose(scene)
         for button in buttons.winfo_children():
-            button.configure(bg="#196581" if button["text"] == scene else "#263749")
+            button.configure(bg="#196581" if button["text"] == SCENE_NAMES[scene] else "#263749")
         draw()
 
     def down(event):
@@ -323,10 +354,10 @@ def run():
     variant = tk.BooleanVar(value=model.stop is not None)
     tk.Checkbutton(
         window,
-        text="Show simulated STOP",
+        text="Показать кнопку «Стоп»",
         variable=variant,
         command=toggle,
-        bg="#101923",
+        bg="#10151e",
         fg="white",
         selectcolor="#263749",
     ).pack(pady=5)
@@ -334,12 +365,12 @@ def run():
     for scene in SCENES:
         tk.Button(
             buttons,
-            text=scene,
+            text=SCENE_NAMES[scene],
             command=lambda name=scene: choose(name),
             fg="white",
             font=("Segoe UI", 10),
             relief="flat",
-            width=8 if scale == 2 else 6,
+            width=10 if scale == 2 else 0,
         ).pack(side="left", padx=2)
     screen.bind("<ButtonPress-1>", down)
     screen.bind("<B1-Motion>", move)
@@ -352,7 +383,13 @@ def run():
 
 
 if __name__ == "__main__":
-    if "--panel" in sys.argv:
+    if "--snapshots" in sys.argv:
+        folder = Path(__file__).resolve().parent
+        for name, frame in snapshots():
+            (folder / f"{name}.png").write_bytes(png(frame))
+            if name == "keypad":
+                (folder.parent / "preview.png").write_bytes(png(frame))
+    elif "--panel" in sys.argv:
         run_panel()
     else:
         run()

@@ -1,9 +1,13 @@
-"""Original pixel keypad. The renderer never receives the PIN."""
+"""Fixed-size XR24 panel. The renderer never receives the PIN."""
 
-import math
+import base64
 import struct
+import zlib
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
+
+from . import art
 
 W, H = 480, 272
 PIN_TIMEOUT = 15
@@ -15,24 +19,6 @@ KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
 }
-FONT = dict(
-    zip(
-        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ<",
-        """
-0e11131519110e 040c040404040e 0e11010204081f 1e01010e01011e 02060a121f0202
-1f10101e01011e 0e10101e11110e 1f010204080808 0e11110e11110e 0e11110f01010e
-0e11111f111111 1e11111e11111e 0f10101010100f 1e11111111111e 1f10101e10101f
-1f10101e101010 0f10101311110f 1111111f111111 0e04040404040e 0702020212120c
-11121418141211 1010101010101f 111b1515111111 11191513111111 0e11111111110e
-1e11111e101010 0e11111115120d 1e11111e141211 0f10100e01011e 1f040404040404
-1111111111110e 11111111110a04 11111115151b11 11110a040a1111 11110a04040404
-1f01020408101f 00020408100402
-""".split(),
-    )
-)
-
-
-FONT["%"] = "19190204081313"
 
 
 class StopState(Enum):
@@ -143,6 +129,116 @@ def hit(tap, matrix, *, keypad=True):
     return first if first == last else None
 
 
+BG = 0x10151E
+INDEX = zlib.decompress(base64.b64decode(art.INDEX))
+PALETTE = zlib.decompress(base64.b64decode(art.PALETTE))
+PROGRESS = {"PRINTING", "PAUSED", "FINISHED"}
+
+
+@lru_cache(maxsize=96)
+def bitmap(name):
+    """Expand just the requested tiles to the display's little-endian XR24 layout."""
+    w, h, start = art.TILES[name]
+    mask = INDEX[start : start + w * h]
+    pixels = bytearray(w * h * 4)
+    for channel in range(3):
+        pixels[channel::4] = mask.translate(PALETTE[2 - channel :: 3])
+    return bytes(pixels)
+
+
+class Frame:
+    def __init__(self):
+        self.pixels = bytearray(struct.pack("<I", BG) * (W * H))
+
+    def tile(self, name, x, cy, *, center=False):
+        width, height, _ = art.TILES[name]
+        if center:
+            x -= width // 2
+        y = cy - height // 2
+        if not (0 <= x <= W - width and 0 <= y <= H - height):
+            raise ValueError(f"Outside panel: {name}")
+        src = bitmap(name)
+        stride = width * 4
+        dest = (y * W + x) * 4
+        for offset in range(0, len(src), stride):
+            self.pixels[dest : dest + stride] = src[offset : offset + stride]
+            dest += 4 * W
+
+    def bar(self, x, y, w, h, color):
+        line = struct.pack("<I", color) * w
+        for row in range(y, y + h):
+            offset = (row * W + x) * 4
+            self.pixels[offset : offset + len(line)] = line
+
+    def number(self, value, face, right, cy, center=False):
+        names = [face + c for c in str(value)]
+        names.append(face + ("°C" if face in ("temp", "mini") else "%"))
+        if center:
+            right += sum(art.TILES[name][0] for name in names) // 2
+        for name in reversed(names):
+            right -= art.TILES[name][0]
+            self.tile(name, right, cy)
+
+    def progress(self, job, x, y, w, h):
+        self.bar(x, y, w, h, 0x344256)
+        fill = round(w * job.percent / 100)
+        color = {"PAUSED": 0xFFBA76, "FINISHED": 0x61DFBD}.get(job.state, 0x65B6FF)
+        self.bar(x, y, fill, h, color)
+
+    def status(self, job, stop, unlocked):
+        if unlocked:
+            self.tile("open", 240, 123, center=True)
+            return
+        self.tile("header", 20, 39)
+        self.bar(26, 65, 428, 1, 0x293443)
+        if not isinstance(job, JobView):
+            state = job.name if job else "IDLE"
+            self.tile("empty-" + state, 240, 129 if stop else 155, center=True)
+            return
+        y = 90 if stop else 106
+        self.tile("status-" + job.state, 26, y)
+        if job.state in PROGRESS:
+            self.number(job.percent, "large", 453, y)
+            self.progress(job, 26, 114 if stop else 139, 428, 6)
+        for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
+            x = 26 + 146 * i
+            cy = 161 if stop else 201
+            self.tile("card" + str(i), x, cy)
+            self.number(value, "temp", x + 68, cy + 11, center=True)
+
+    def keypad(self, job, stop, count, prompt):
+        self.tile("short-panel" if stop else "panel", 12, 102 if stop else 136)
+        if isinstance(job, JobView):
+            top = 32 if stop else 42
+            self.tile("compact-" + job.state, 104, top, center=True)
+            if job.state in PROGRESS:
+                self.progress(job, 28, top + 22, 98, 5)
+                self.number(job.percent, "tiny", 182, top + 24)
+            else:
+                self.bar(29, top + 23, 150, 1, 0x344256)
+            for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
+                cy = top + (49 + 22 * i if stop else 55 + 28 * i)
+                self.tile("row" + str(i), 26, cy)
+                self.number(value, "mini", 182, cy)
+        else:
+            self.tile("lock", 104, 58 if stop else 84, center=True)
+            self.tile(
+                "compact-" + (job.name if job else "IDLE"), 104, 110 if stop else 136, center=True
+            )
+        self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
+        self.tile("pin-" + prompt, 104, 177 if stop else 226, center=True)
+        for key, (x, y, _, h) in KEYS.items():
+            self.tile("key" + key, x, y + h // 2)
+
+    def stop_control(self, stop, hold, keypad):
+        x, y, _, h = STOP
+        self.tile("stop", x, y + h // 2)
+        self.tile("ring" + str(hold), x + 8, y + h // 2)
+        if not keypad:
+            label = "feedback-" + stop.name if stop.value else "hint"
+            self.tile(label, 325, y + h // 2, center=True)
+
+
 def render(
     count=0,
     wrong=False,
@@ -155,145 +251,21 @@ def render(
     stop=None,
     hold=0,
 ):
-    bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
-    pixels = bytearray(struct.pack("<I", bg) * (W * H))
-
-    def rect(x, y, w, h, color, r=0):
-        line = struct.pack("<I", color) * w
-        for j in range(h):
-            dy = max(r - j - 0.5, j - (h - r) + 0.5, 0)
-            cut = round(r - math.sqrt(r * r - dy * dy))
-            start = ((y + j) * W + x + cut) * 4
-            size = (w - 2 * cut) * 4
-            pixels[start : start + size] = line[:size]
-
-    def text(label, cx, y, color, scale=2):
-        x = cx - (len(label) * 6 - 1) * scale // 2
-        for char in label:
-            if char != " ":
-                for j, mask in enumerate(bytes.fromhex(FONT[char])):
-                    for k in range(5):
-                        if mask & (16 >> k):
-                            rect(x + k * scale, y + j * scale, scale, scale, color)
-            x += 6 * scale
-
-    def lock(cx, top):
-        rect(cx - 17, top, 34, 41, accent, 16)
-        rect(cx - 11, top + 6, 22, 32, 0x182737, 11)
-        rect(cx - 25, top + 21, 50, 37, accent, 6)
-        rect(cx - 5, top + 31, 10, 10, bg, 5)
-        rect(cx - 2, top + 36, 4, 12, bg)
-
-    muted = 0x9DB1C3
-
-    def stop_control():
-        x, y, w, h = STOP
-        rect(x, y, w, h, 0xB92938 if hold else 0x96303B, 8)
-        for i in range(STOP_STEPS):
-            angle = math.tau * i / STOP_STEPS
-            dx, dy = round(16 * math.sin(angle)), round(16 * math.cos(angle))
-            rect(x + 26 + dx, y + 22 - dy, 4, 4, white if i < hold else 0xD97D85, 2)
-        rect(x + 22, y + 18, 12, 12, white, 2)
-        text("STOP", x + 98, y + 7, white)
-        text("HOLD 2S", x + 98, y + 26, white)
-        if stop.value and not keypad:
-            feedback = 0xFF897C if stop is StopState.FAILED else white
-            text(stop.value, 313, 218, feedback)
-
-    def progress(x, y, width, color):
-        rect(x, y, width, 6, 0x354A5C, 3)
-        filled = round(job.percent * width / 100)
-        if filled:
-            rect(x, y, filled, 6, color, min(3, filled // 2))
-
-    notice = job if isinstance(job, Notice) else None
-    if notice is not None:
-        job = None
-    if job is not None:
-        color = {"PAUSED": 0xFFD072, "HEATING": 0xFFAB70, "COOLING": 0x7FCCFF}.get(
-            job.state, accent
-        )
-        readings = (("NOZZLE", job.nozzle), ("BED", job.bed), ("CHAMBER", job.chamber))
-
-    if not keypad:
-        rect(12, 12, 456, 248, 0x182737, 12)
-        if unlocked:
-            text("UNLOCKED", 240, 125, white, 3)
-            if stop:
-                stop_control()
-            return bytes(pixels)
-
-        # The small outline shares a muted header with the model name.
-        # Its full touch area lies outside all twelve keypad targets.
-        x, y, w, h = OPEN_PIN
-        cx, cy = x + w // 2, y + h // 2
-        rect(cx - 6, cy - 11, 12, 14, muted, 6)
-        rect(cx - 4, cy - 9, 8, 11, 0x182737, 4)
-        rect(cx - 9, cy - 2, 18, 13, muted, 3)
-        rect(cx - 7, cy, 14, 9, 0x182737, 2)
-        rect(cx - 1, cy + 2, 2, 5, muted)
-        text("QIDI Q2", 106, 33, muted)
-        rect(36, 67, 408, 1, 0x354A5C)
-        if job is None:
-            text(notice.value if notice else "IDLE", 240, 139, 0xFF897C if notice else muted, 3)
+    frame = Frame()
+    if keypad:
+        if draining:
+            prompt = "LIFT"
+        elif checking:
+            prompt = "CHECK"
+        elif wrong:
+            prompt = "WRONG"
+        elif stop and stop.value:
+            prompt = stop.name
         else:
-            size = 3 if stop else 4
-            top = 80 if stop else 94
-            text(job.state, 36 + (6 * len(job.state) - 1) * size // 2, top, white, size)
-            if job.state in ("PRINTING", "PAUSED", "FINISHED"):
-                percent = f"{job.percent}%"
-                text(percent, 444 - (6 * len(percent) - 1) * size // 2, top, white, size)
-                progress(36, 114 if stop else 143, 408, color)
-            for i, (name, value) in enumerate(readings):
-                cx = 100 + 140 * i
-                text(name, cx, 135 if stop else 181, muted)
-                text(f"{value} C", cx, 159 if stop else 209, white, 3)
-        if stop:
-            stop_control()
-        return bytes(pixels)
-
-    rect(12, 12, 184, 248, 0x182737, 12)
-    if job is None:
-        lock(104, 30)
-        text(notice.value if notice else "CHILD LOCK", 104, 103, 0xFF897C if notice else white)
+            prompt = "PIN"
+        frame.keypad(job, stop, count, prompt)
     else:
-        text(job.state, 104, 22 if stop else 27, color)
-        if job.state in ("PRINTING", "PAUSED", "FINISHED"):
-            text(f"{job.percent}%", 104, 42 if stop else 51, white, 3)
-            progress(28, 69 if stop else 83, 152, color)
-        for i, (name, value) in enumerate(readings):
-            y = 83 + i * 20 if stop else 104 + i * 25
-            text(name, 29 + 6 * len(name), y, muted)
-            text(f"{value:3} C", 151, y, white)
-    dots_y, prompt_y = (157, 207) if job is None else (196, 228)
+        frame.status(job, stop, unlocked)
     if stop:
-        dots_y, prompt_y = 148, 175
-        stop_control()
-    for i in range(4):
-        rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
-    if draining:
-        text("LIFT FINGERS", 104, prompt_y, accent)
-    elif checking:
-        text("CHECKING", 104, prompt_y, accent)
-    elif wrong:
-        text("WRONG PIN", 104, prompt_y, 0xFF897C)
-    elif stop and stop.value:
-        text(stop.value, 104, prompt_y, 0xFF897C if stop is StopState.FAILED else white)
-    else:
-        text("ENTER PIN", 104, prompt_y, accent)
-    for key, (x, y, w, h) in KEYS.items():
-        digit = key.isdigit()
-        rect(x, y, w, h, panel if digit else 0x15384C, 9)
-        if key == "<":
-            rect(x + 23, y + 17, 35, 23, accent, 4)
-            rect(x + 26, y + 20, 29, 17, 0x15384C, 2)
-            text("X", x + 40, y + 21, accent)
-        else:
-            text(
-                key if digit else "CLEAR",
-                x + 40,
-                y + (14 if digit else 21),
-                white if digit else accent,
-                4 if digit else 2,
-            )
-    return bytes(pixels)
+        frame.stop_control(stop, hold, keypad or unlocked)
+    return bytes(frame.pixels)

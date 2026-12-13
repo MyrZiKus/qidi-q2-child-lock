@@ -45,7 +45,7 @@ The service chooses a policy once after profile validation. An omitted mode sele
 
 `LocalLease` timestamps the manager loop on the local monotonic clock. The separate evdev owner checks each timestamp using the same clock, including IPC delay. The loop renews about every 250 ms. A gap of 650 ms ends permission regardless of network activity. A live reader cannot extend an expired lease. With auto-lock enabled, the first acquisition waits for 250 ms of quiet and subsequent locks use the configured timeout.
 
-[Feed](src/qidi_child_lock/status.py) runs a single daemon thread with a fixed local GET, a 2.5 s socket timeout and a nominal one-second cadence. It publishes only an immutable timestamp and display value. The manager reads the latest pair without joining the worker. Errors or four seconds without a current Klipper timestamp show NO DATA. Old responses cannot refresh the display. Event timestamps are compared on the printer, never across hosts. A valid fault indication takes priority over job data. The label is a summary and cannot replace stock fault details. The reader does not update PIN or inactivity deadlines. PIN processing, ordinary release, input expiry and shutdown do not wait for HTTP.
+[Feed](src/qidi_child_lock/status.py) runs a single daemon thread with a fixed local GET, a 2.5 s socket timeout and a nominal one-second cadence. It publishes only an immutable timestamp and display value. The manager reads the latest pair without joining the worker. Errors or four seconds without a current Klipper timestamp show **Нет данных**. Old responses cannot refresh the display. Event timestamps are compared on the printer, never across hosts. A valid fault indication takes priority over job data. The label is a summary and cannot replace stock fault details. The reader does not update PIN or inactivity deadlines. PIN processing, ordinary release, input expiry and shutdown do not wait for HTTP.
 
 ## Bounded trials
 
@@ -77,7 +77,7 @@ The default profile and all legacy profiles omit this action. Only a validated d
 
 The overlay and desktop preview share the gesture timer and a 32-step progress ring. A completed hold clears PIN input and detaches pending verification. One hold can dispatch at most once. The host-owned emergency callback in the cooperative panel prototype stays independent of this optional software control.
 
-A dedicated worker sends an empty POST to `127.0.0.1:7125/printer/emergency_stop`. It shares no connection with telemetry and never uses an ordinary G-code queue, redirects or automatic retries. Only one request runs at a time. HTTP 200 with the expected JSON result within two seconds displays ACCEPTED. Other outcomes show NO ACK. Neither outcome proves physical standstill. A timeout cannot retract a request that has already reached the server. An unresponsive worker can prevent further submissions. The control is available only while its frame is displayed and the manager is running. It cannot provide independent access or satisfy hardware qualification.
+A dedicated worker sends an empty POST to `127.0.0.1:7125/printer/emergency_stop`. It shares no connection with telemetry and never uses an ordinary G-code queue, redirects or automatic retries. Only one request runs at a time. HTTP 200 with the expected JSON result within two seconds displays **Запрос принят**. Other outcomes show **Нет ответа**. Neither outcome proves physical standstill. A timeout cannot retract a request that has already reached the server. An unresponsive worker can prevent further submissions. The control is available only while its frame is displayed and the manager is running. It cannot provide independent access or satisfy hardware qualification.
 
 ## Display and persistence
 
@@ -86,3 +86,16 @@ The display backend is restricted to a single active 480×272 CRTC and a free XR
 The profile binds the Debian package version, overlay ID, emergency routing evidence, calibration and qualification flags. Verify these again after hardware, software or boot topology changes. The example deliberately fails validation. A valid matrix maps raw coordinates to screen pixels as `u = a*x + b*y + c` and `v = d*x + e*y + f`. The file stores `[a,b,c,d,e,f]`. Measure on the target panel.
 
 The four ASCII digits are collected through a non-echoing terminal and confirmed. The private config stores a random 128-bit salt and PBKDF2-HMAC-SHA256 verifier with 200,000 iterations. Verification uses a constant-time comparison. There are only 10,000 PINs. A privileged local user can reset the configuration. This protects against accidental taps and offers no meaningful defense against a determined attacker.
+
+## Panel artwork
+
+The 480 × 272 panel and the desktop preview use the same XR24 frame. The renderer receives the digit count only. It combines pre-rendered Russian labels, icons and numerals from [art.py](src/qidi_child_lock/art.py) with progress bars. The Stop target and all key rectangles are fixed. The printer needs only the Python standard library. The hold ring uses 32 steps plus its resting state.
+
+For artwork changes, use a development machine with Python and Pillow (tested with 10.4). Download the original variable font `Manrope[wght].ttf` from the [pinned Google Fonts directory](https://github.com/google/fonts/tree/b31870aff700ab7a1d74fa0c6887d95beb9e0037/ofl/manrope). See the [Manrope copyright and SIL Open Font License](demo/Manrope-OFL.txt). The builder checks the font digest. Font rendering can vary with the installed FreeType version.
+
+```sh
+python demo/build_art.py "path/to/Manrope[wght].ttf"
+python demo/preview.pyw --snapshots
+```
+
+Review the regenerated PNGs before committing them. The screenshots use simulated values. No font file or Pillow installation is needed to run the preview.
