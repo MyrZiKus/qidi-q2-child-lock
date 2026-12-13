@@ -88,7 +88,10 @@ def test_deadline_is_relative_to_sample(monkeypatch):
 
 
 @pytest.mark.parametrize("stall", ["show", "remove", "render", "pin"])
-def test_recovery_under_owner_independent_stall(isolated, manager, sample, stall, monkeypatch):
+@pytest.mark.parametrize("continuous", [False, True])
+def test_recovery_under_owner_independent_stall(
+    isolated, manager, sample, stall, monkeypatch, continuous
+):
     device, held = isolated
     manager.touch = device
     manager.clock = time.monotonic
@@ -98,7 +101,7 @@ def test_recovery_under_owner_independent_stall(isolated, manager, sample, stall
         sample["eventtime"] = time.monotonic()
         return sample
 
-    manager.guard = safety.Guard(fresh)
+    manager.guard = safety.LocalLease() if continuous else safety.Guard(fresh)
     observed = []
 
     def stalled(*args, **kwargs):

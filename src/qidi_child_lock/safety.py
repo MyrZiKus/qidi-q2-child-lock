@@ -1,4 +1,4 @@
-"""One local, read-only snapshot. Any failure revokes permission."""
+"""Separate local liveness from the cold-idle policy used for qualification."""
 
 import json
 import threading
@@ -53,8 +53,8 @@ def safe(result, now, previous):
     return True
 
 
-def snapshot():
-    conn = HTTPConnection("127.0.0.1", 7125, timeout=REQUEST_BUDGET)
+def snapshot(*, timeout=REQUEST_BUDGET):
+    conn = HTTPConnection("127.0.0.1", 7125, timeout=timeout)
     try:
         conn.request("GET", QUERY)
         response = conn.getresponse()
@@ -68,11 +68,37 @@ def snapshot():
         conn.close()
 
 
+class LocalLease:
+    """Only the main event loop may renew. A late tick cannot revive a grab."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.last = -1
+
+    def acquire(self):
+        self.last = self.clock()
+        return True
+
+    def renew(self):
+        now = self.clock()
+        if self.last < 0 or not 0 <= now - self.last < MAX_AGE:
+            return False
+        self.last = now
+        return True
+
+
 class Guard:
     def __init__(self, fetch=snapshot, clock=time.monotonic):
         self.fetch, self.clock = fetch, clock
         self.last = -1
         self.worker = None
+
+    def acquire(self):
+        # A single query just before a slow firmware tick can look fast.
+        return self.check() and self.check(renew=True)
+
+    def renew(self):
+        return self.check(renew=True)
 
     def check(self, renew=False):
         # Socket timeouts apply to individual operations. Bound the total wait

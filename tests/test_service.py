@@ -14,7 +14,8 @@ from qidi_child_lock import cli, config, runtime, safety
 
 
 @pytest.mark.parametrize(
-    "reason", ["sigterm", "broken-config", "changed-profile", "numeric-flag", "bad-frame"]
+    "reason",
+    ["sigterm", "broken-config", "changed-profile", "numeric-flag", "bad-frame", "continuous"],
 )
 def test_service(reason, tmp_path, monkeypatch, cfg, sample):
     profile = dict(
@@ -25,6 +26,10 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         input_verified=True,
         overlay_verified=True,
     )
+    if reason == "continuous":
+        profile.update(
+            mode="continuous", emergency_route_verified=True, active_states_verified=True
+        )
     monkeypatch.setattr(config, "ROOT", tmp_path)
     monkeypatch.setattr(config, "PROFILE", tmp_path / "profile.json")
     monkeypatch.setattr(config, "CONFIG", tmp_path / "config.json")
@@ -52,11 +57,15 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         device.pending.return_value = False
         runtime.InputOwner = lambda: device
         runtime.display.Overlay = Mock()
-        runtime.Guard = lambda: safety.Guard(telemetry)
+        if reason == "continuous":
+            runtime.Guard = Mock(side_effect=AssertionError("unexpected cold-idle policy"))
+            runtime.Feed = MockFeed
+        else:
+            runtime.Guard = lambda: safety.Guard(telemetry)
         try:
             runtime.run("daemon")
         except ValueError:
-            if reason == "sigterm":
+            if reason in ("sigterm", "continuous"):
                 raise
 
     proc = ctx.Process(target=child)
@@ -69,6 +78,10 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         time.sleep(0.3)
         assert cli.control("lock") == "locked"
         assert held.is_set()
+        if reason == "continuous":
+            time.sleep(1.05)
+            assert cli.control("status") == "locked"
+            assert not released.is_set()
         if reason == "broken-config":
             config.CONFIG.write_text("{")
         elif reason == "changed-profile":
@@ -93,3 +106,8 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         if proc.is_alive():
             proc.kill()
             proc.join()
+
+
+class MockFeed(runtime.Feed):
+    def __init__(self):
+        super().__init__(Mock(side_effect=TimeoutError))

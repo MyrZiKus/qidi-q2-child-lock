@@ -20,7 +20,7 @@ def click(model, rect):
     model.up(point, point)
 
 
-def test_finished_relocks_and_clears_entry(preview):
+def test_telemetry_neither_unlocks_nor_ends_an_authorized_session(preview):
     model = preview["Demo"]()
     for _ in range(2):
         click(model, ui.OPEN_PIN)
@@ -28,6 +28,8 @@ def test_finished_relocks_and_clears_entry(preview):
             click(model, ui.KEYS[key])
     assert model.unlocked
     model.choose("Finished")
+    assert model.unlocked
+    click(model, ui.OPEN_PIN)
     assert not model.unlocked and not model.pin and model.until is None
     click(model, ui.KEYS["1"])
     assert not model.pin
@@ -45,9 +47,28 @@ def test_idle_timeout_discards_partial_pin(preview):
     assert model.expire() and not model.pin and model.until is None
 
 
+def test_scene_changes_keep_pin_and_local_deadline(preview):
+    now = 0
+    model = preview["Demo"](lambda: now)
+    for _ in range(2):
+        click(model, ui.OPEN_PIN)
+        click(model, ui.KEYS["1"])
+        for scene in preview["SCENES"]:
+            model.choose(scene)
+            assert model.pin == "1" and model.until == 15
+        for key in "234":
+            click(model, ui.KEYS[key])
+    assert model.unlocked
+    now = 59
+    model.choose("No data")
+    assert not model.expire() and model.unlocked
+    now = 60
+    assert model.expire() and not model.unlocked
+
+
 def test_only_corner_opens_keypad(preview):
-    model = preview["Demo"]()
     for scene in preview["SCENES"]:
+        model = preview["Demo"]()
         model.choose(scene)
         initial = model.frame()
         for rect in [(26, 201, 156, 48), (246, 171, 184, 56), *ui.KEYS.values()]:
@@ -80,7 +101,7 @@ def test_preview_scene_switch_and_pin(preview):
         pixels = model.frame()
         assert len(pixels) == ui.W * ui.H * 4
         images.add(demo["png"](pixels))
-    assert len(images) == 6
+    assert len(images) == 8
     model.press("PIN")
     for key in "0891":
         model.press(key)

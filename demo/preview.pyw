@@ -16,6 +16,8 @@ SCENES = {
     "Paused": ui.JobView("PAUSED", 62, 210, 75, 37),
     "Cooling": ui.JobView("COOLING", 100, 92, 53, 33),
     "Finished": ui.JobView("FINISHED", 100, 32, 29, 26),
+    "No data": ui.Notice.UNAVAILABLE,
+    "Fault": ui.Notice.FAULT,
 }
 
 
@@ -43,12 +45,13 @@ class Demo:
     def __init__(self, clock=time.monotonic):
         self.clock = clock
         self.cfg = None
-        self.choose("Printing")
+        self.scene = "Printing"
+        self.unlocked = False
+        self.relock_at = None
+        self.hide()
 
     def choose(self, scene):
         self.scene = scene
-        self.unlocked = False
-        self.hide()
 
     def hide(self):
         self.until = None
@@ -56,6 +59,11 @@ class Demo:
         self.wrong = False
 
     def expire(self):
+        if self.unlocked and self.clock() >= self.relock_at:
+            self.unlocked = False
+            self.relock_at = None
+            self.hide()
+            return True
         if self.until is not None and self.clock() >= self.until:
             self.hide()
             return True
@@ -65,7 +73,9 @@ class Demo:
         if start is None or self.expire():
             return
         if self.unlocked:
-            self.choose(self.scene)
+            self.unlocked = False
+            self.relock_at = None
+            self.hide()
             return
         key = ui.hit((start, end), [1, 0, 0, 0, 1, 0], keypad=self.until is not None)
         self.press(key)
@@ -86,6 +96,7 @@ class Demo:
                 self.unlocked = config.verify(self.cfg, self.pin)
                 self.wrong = not self.unlocked
                 if self.unlocked:
+                    self.relock_at = self.clock() + config.DEFAULT["timeout"]
                     self.hide()
             self.pin = ""
 
@@ -129,7 +140,7 @@ def run():
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
         if model.unlocked:
-            hint.configure(text="Tap the screen to lock again.")
+            hint.configure(text="Tap to lock again or wait 60 seconds.")
         else:
             hint.configure(
                 text="Tap the top-left lock to set a four-digit demo PIN."
@@ -172,7 +183,7 @@ def run():
             fg="white",
             font=("Segoe UI", 10),
             relief="flat",
-            width=8 if scale == 2 else 7,
+            width=8 if scale == 2 else 6,
         ).pack(side="left", padx=2)
     screen.bind("<ButtonPress-1>", down)
     screen.bind("<ButtonRelease-1>", up)

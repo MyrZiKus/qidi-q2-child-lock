@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 from . import config, ui
-from .safety import MAX_AGE
+from .safety import MAX_AGE, LocalLease
 from .touch import ContactActive
 
 QUIET = 0.25
@@ -13,11 +13,16 @@ POLL = 0.25
 
 
 class Manager:
-    def __init__(self, touch, overlay, guard, cfg, matrix, clock=time.monotonic, *, authorize=None):
+    def __init__(
+        self, touch, overlay, guard, cfg, matrix, clock=time.monotonic, *, authorize=None, feed=None
+    ):
         self.touch, self.overlay, self.guard = touch, overlay, guard
         self.cfg, self.matrix, self.clock = config.validate(cfg), matrix, clock
         self.state = "open"
         self.authorize = authorize
+        self.feed = feed
+        self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
+        self.view = None
         self.activity = clock()
         self.pin = ""
         self.wrong = False
@@ -50,7 +55,7 @@ class Manager:
             raise TimeoutError("Input permission expired")
 
     def renew(self):
-        if not self.guard.check(renew=True):
+        if not self.guard.renew():
             return False
         self.touch.renew(self.guard.last)
         self.next_check = self.clock() + POLL
@@ -61,13 +66,8 @@ class Manager:
             self.state != "open"
             or (not test and not self.cfg["digest"])
             or self.clock() - self.activity < QUIET
-            or not self.guard.check()
+            or not self.guard.acquire()
         ):
-            return False
-        # A request just before a slow firmware tick can look fast. Prove a
-        # renewal within both deadlines before touching DRM or grabbing input.
-        if not self.guard.check(renew=True):
-            logging.warning("Lock refused: no timely second safe sample")
             return False
         try:
             if self.overlay:
@@ -83,12 +83,17 @@ class Manager:
                 self.close()
                 return False
             if self.overlay:
-                frame = ui.render(keypad=test)
+                if self.feed is not None:
+                    self.view = self.feed.current()
+                elif isinstance(self.guard, LocalLease):
+                    self.view = ui.Notice.UNAVAILABLE
+                frame = ui.render(keypad=test, job=self.view)
                 self.check_age()
                 self.overlay.show(frame)
                 self.visible = True
             self.testing = test
             self.state = "test" if test else "locked"
+            self.lock_on_start = False
             self.activity = self.clock()
             if not self.renew():
                 self.close()
@@ -100,6 +105,7 @@ class Manager:
             raise
 
     def unlock(self):
+        self.lock_on_start = False
         self.activity = self.clock()
         self.pin = ""
         if self.state not in ("open", "draining"):
@@ -113,6 +119,7 @@ class Manager:
             self.wrong,
             draining=draining,
             keypad=draining or self.keypad_until is not None,
+            job=self.view,
         )
         self.check_age()
         self.overlay.paint(frame)
@@ -167,12 +174,17 @@ class Manager:
             if (
                 self.cfg["auto"]
                 and now >= self.retry
-                and now - self.activity >= self.cfg["timeout"]
+                and now - self.activity >= (QUIET if self.lock_on_start else self.cfg["timeout"])
             ):
                 self.retry = now + 5
                 self.lock()
             return
         self.check_age()
+        if self.state == "locked" and self.feed is not None:
+            current = self.feed.current()
+            if current != self.view:
+                self.view = current
+                self.paint()
         if (
             self.state == "locked"
             and self.keypad_until is not None

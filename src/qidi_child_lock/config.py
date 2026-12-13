@@ -80,6 +80,15 @@ def profile(data, version, stage):
         or data["independent_stop_verified"] is not True
     ):
         raise ValueError("Unverified firmware or independent emergency access")
+    mode = data.get("mode", "cold-idle")
+    if mode not in ("cold-idle", "continuous"):
+        raise ValueError("Unknown lock mode")
+    if mode == "continuous" and (
+        stage != "daemon"
+        or data.get("emergency_route_verified") is not True
+        or data.get("active_states_verified") is not True
+    ):
+        raise ValueError("Continuous operation has not been qualified")
     if stage == "poc":
         return data
     m = data["matrix"]

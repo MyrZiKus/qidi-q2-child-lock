@@ -30,7 +30,7 @@ def _recv(sock):
 
 
 def _arm(stamp, previous):
-    # A delayed IPC packet must never buy a fresh interval.
+    # Both local heartbeats and cold-idle samples expire at their source.
     now = time.monotonic()
     if not 0 <= now - stamp < MAX_AGE or (
         previous is not None and (stamp <= previous or now >= previous + MAX_AGE)

@@ -3,6 +3,7 @@
 import math
 import struct
 from dataclasses import dataclass
+from enum import Enum
 
 W, H = 480, 272
 PIN_TIMEOUT = 15
@@ -31,6 +32,11 @@ FONT = dict(
 FONT["%"] = "19190204081313"
 
 
+class Notice(Enum):
+    UNAVAILABLE = "NO DATA"
+    FAULT = "FAULT"
+
+
 @dataclass(frozen=True)
 class JobView:
     """Display-only values. Deliberately separate from safety authorization."""
@@ -42,7 +48,16 @@ class JobView:
     chamber: int
 
     def __post_init__(self):
-        if self.state not in ("PRINTING", "PAUSED", "HEATING", "COOLING", "FINISHED"):
+        if self.state not in (
+            "PRINTING",
+            "PAUSED",
+            "HEATING",
+            "COOLING",
+            "FINISHED",
+            "IDLE",
+            "STANDBY",
+            "BUSY",
+        ):
             raise ValueError("Invalid job state")
         if type(self.percent) is not int or not 0 <= self.percent <= 100:
             raise ValueError("Invalid progress")
@@ -128,6 +143,9 @@ def render(
         if filled:
             rect(x, y, filled, 6, color, min(3, filled // 2))
 
+    notice = job if isinstance(job, Notice) else None
+    if notice is not None:
+        job = None
     if job is not None:
         color = {"PAUSED": 0xFFD072, "HEATING": 0xFFAB70, "COOLING": 0x7FCCFF}.get(
             job.state, accent
@@ -152,12 +170,13 @@ def render(
         text("QIDI Q2", 106, 33, muted)
         rect(36, 67, 408, 1, 0x354A5C)
         if job is None:
-            text("IDLE", 240, 139, muted, 3)
+            text(notice.value if notice else "IDLE", 240, 139, 0xFF897C if notice else muted, 3)
         else:
             text(job.state, 36 + (6 * len(job.state) - 1) * 2, 94, white, 4)
-            percent = f"{job.percent}%"
-            text(percent, 444 - (6 * len(percent) - 1) * 2, 94, white, 4)
-            progress(36, 143, 408, color)
+            if job.state in ("PRINTING", "PAUSED", "FINISHED"):
+                percent = f"{job.percent}%"
+                text(percent, 444 - (6 * len(percent) - 1) * 2, 94, white, 4)
+                progress(36, 143, 408, color)
             for i, (name, value) in enumerate(readings):
                 cx = 100 + 140 * i
                 text(name, cx, 181, muted)
@@ -167,11 +186,12 @@ def render(
     rect(12, 12, 184, 248, 0x182737, 12)
     if job is None:
         lock(104, 30)
-        text("CHILD LOCK", 104, 103, white)
+        text(notice.value if notice else "CHILD LOCK", 104, 103, 0xFF897C if notice else white)
     else:
         text(job.state, 104, 27, color)
-        text(f"{job.percent}%", 104, 51, white, 3)
-        progress(28, 83, 152, color)
+        if job.state in ("PRINTING", "PAUSED", "FINISHED"):
+            text(f"{job.percent}%", 104, 51, white, 3)
+            progress(28, 83, 152, color)
         for i, (name, value) in enumerate(readings):
             y = 104 + i * 25
             text(name, 29 + 6 * len(name), y, muted)

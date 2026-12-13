@@ -2,7 +2,7 @@
 
 2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
 
-**Decision — retain cold-idle-only eligibility.** The product goal includes preventing accidental touches during print jobs. This revision only simulates the proposed job view on a desktop. The daemon has no setting to override the active-state gate. A later read-only check identified an incompatible query cadence. The extension has not been installed or run on a Q2.
+**Decision — no qualified Q2 deployment.** The original cold-idle gate remains the default and is mandatory for trials. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. Its one-second query cadence is incompatible with the cold-idle trials. The extension has not been installed or run on a Q2.
 
 ## Hazards and design options
 
@@ -11,7 +11,7 @@ A child may tap repeatedly, drag, use multiple fingers, hold a contact across an
 1. Prefer a vendor-supported lock if it consumes unintended touches while preserving status, warnings and emergency actions. Investigate menus on the exact build. Strings in a client binary cannot demonstrate this behavior.
 2. The current full-screen overlay and exclusive grab hide and suppress the panel. They cannot preserve access to a touchscreen emergency action. A transparent hole in the overlay cannot route a physical touch through EVIOCGRAB. A special PIN-free software button would still depend on a working daemon. Do not emulate or forward emergency taps.
 3. A future design needs confirmed independent emergency access plus a verified way to keep all required stock emergency actions reachable. Investigate vendor routing first. If that cannot be demonstrated, do not enable exclusive capture for active states. A separate physical guard also requires testing for accidental activation, removal and emergency access.
-4. The prototype presents progress and temperatures without controls. It has no authorization role or command channel. A production status display would need real, timestamped progress, state, nozzle, bed and chamber data with visible faults and a defined loss-of-data response. No remote-control integration is changed.
+4. The prototype presents progress and temperatures without controls. It has no authorization role or command channel. The continuous reader displays timestamped job and temperature data with explicit fault and missing-data states. Stock warnings still require physical validation. No remote-control integration is changed.
 
 ## Blocking-operation audit
 
@@ -21,13 +21,13 @@ A child may tap repeatedly, drag, use multiple fingers, hold a contact across an
 | EVIOCGRAB, slot snapshots, reads and release | Device I/O stalls | Private process owns evdev. The timer is armed before capture and disarmed after release. IPC failure closes the connection and requests process termination. |
 | Rendering, framebuffer write, SETPLANE, plane checks | Main loop may be unable to poll | The independent timer keeps running. Late work cannot renew an expired sample. Check age around rendering and before using late results. |
 | PIN hashing and application logging | CPU starvation or blocked output | No PIN computation or logging in the owner. Recheck age after hashing. Release before reporting a safety fault. |
-| Moonraker query | Slow or partial answer | Single in-flight worker. Wait up to 250 ms, capped by remaining clearance. Discard delayed results and refuse malformed data. |
+| Moonraker query | Slow or partial answer | Continuous mode reads the latest display value without waiting. Cold-idle checks wait up to 250 ms, capped by remaining clearance. Discard delayed results and refuse malformed data. |
 | Normal drain and RMFB | New touch during removal, blocked driver | Require quiet, contacts up and empty queue, then remove the plane, check age and contacts again. The owner timer continues throughout removal. |
 | Fault cleanup, crash or stalled watchdog | DRM cleanup can block | Request input release before cleanup. On controller death the private socket closes. If the manager hangs, sample expiry ends the owner independently. A stalled display may remain visible. |
 
 ## Recovery target and limits
 
-The software expiry is **650 ms from the last accepted Klipper sample**, including IPC delay. The bench acceptance target is **at most 1,000 ms from that sample to loss of exclusive input ownership** for every induced manager stall under normal scheduling. Record the worst latency, not just the mean. Record stock image restoration and the first benign touch accepted by the stock client separately. A released descriptor does not prove that the correct screen is visible or usable.
+The software expiry is **650 ms from the last accepted policy timestamp (local heartbeat or cold-idle Klipper sample)**, including IPC delay. The bench acceptance target is **at most 1,000 ms from that sample to loss of exclusive input ownership** for every induced manager stall under normal scheduling. Record the worst latency, not just the mean. Record stock image restoration and the first benign touch accepted by the stock client separately. A released descriptor does not prove that the correct screen is visible or usable.
 
 The 1,000 ms criterion is a project test threshold. It is not a guaranteed emergency response time. Polling permits a race with external activity. Sampling delay, stale underlying sensor values, CPU starvation, suspend, uninterruptible kernel waits and driver faults can invalidate timing assumptions. Forced release can leave a finger down or a stale keypad in front of live stock controls. Stop testing if this occurs. Keep hands away, use an independent safety path if needed and verify the stock view before further touches. Failure of any gate blocks qualification.
 
@@ -55,7 +55,13 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 
 On 2026-12-12, a read-only check on one Q2 running 01.01.02.01 found that consecutive loopback status samples were approximately one second apart. Even when the data is recent on arrival, a 650 ms permission cannot be renewed under these conditions. This observation does not establish timing on any other build. No firmware or service settings were changed.
 
-The software now requires a successful renewal before display preparation or touch capture. A synthetic cold-idle test pairs a favorable first response with a one-second wait. It checks refusal on manual, automatic, input-only and display-test paths. Separate cases check state changes before and after the grab. The updated Linux suite passed 146 tests using the commands above. Timing thresholds are unchanged. Keep this configuration disabled.
+Cold-idle mode requires a successful renewal before display preparation or touch capture. A synthetic cold-idle test pairs a favorable first response with a one-second wait. It checks refusal on manual, automatic, input-only and display-test paths. Separate cases check state changes before and after the grab. The updated Linux suite passed 146 tests using the commands above. Timing thresholds are unchanged. Keep this configuration disabled.
+
+## Continuous policy tests, 2026-12-13
+
+180 tests passed under WSL with Python 3.12 and pytest 8.4.2. The real service loop ran with a simulated touch owner, overlay, profile and unavailable status reader. Separate process tests used a temporary file lock in place of evdev and exercised both policies during presentation, removal, rendering and PIN stalls. Tests covered acquiring during printing, pause, completion and standby, boot locking with or without a reader, inactivity, a blocked reader, stale data and PIN editing across transitions. Ruff and shell syntax checks passed. Installation and removal ran under temporary paths with simulated preflight and service control.
+
+A read-only Q2 response was rendered on the workstation. The observed state was standby. No active job was used, no physical controls were tested and no qualification flag was set on the printer. The separate heartbeat addresses the dependency on telemetry. It does not restore stock emergency access.
 
 ## Physical work still blocked
 

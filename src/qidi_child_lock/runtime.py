@@ -9,13 +9,14 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from . import config, display, touch
 from .manager import Manager
 from .owner import InputOwner
-from .safety import Guard
+from .safety import Guard, LocalLease
+from .status import Feed
 
 SOCKET = "/run/qidi-child-lock/control"
 
@@ -182,7 +183,10 @@ def run(stage):
         daemon = stage == "daemon"
         cfg = config.validate(config.read(config.CONFIG)) if daemon else config.DEFAULT
         overlay = None if stage == "poc" else display.Overlay(profile["plane"])
-        with closing(InputOwner()) as device:
+        continuous = daemon and profile.get("mode") == "continuous"
+        policy = LocalLease() if continuous else Guard()
+        reader = Feed() if continuous else nullcontext()
+        with closing(InputOwner()) as device, reader as feed:
 
             def authorize(active_config):
                 # Requests, timeouts and trials share the same last pre-grab check.
@@ -192,7 +196,7 @@ def run(stage):
                 return not stopping
 
             manager = Manager(
-                device, overlay, Guard(), cfg, profile.get("matrix"), authorize=authorize
+                device, overlay, policy, cfg, profile.get("matrix"), authorize=authorize, feed=feed
             )
             try:
                 if daemon:

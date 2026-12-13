@@ -1,0 +1,214 @@
+"""Exercise the daemon manager with simulated hardware only."""
+
+import threading
+from unittest.mock import Mock
+
+import pytest
+
+from qidi_child_lock import config, safety, status, ui
+from qidi_child_lock.manager import Manager
+
+
+@pytest.fixture
+def continuous(manager, cfg, clock, sample):
+    feed = status.Feed(fetch=lambda **_: sample, clock=clock)
+    instance = Manager(
+        manager.touch,
+        manager.overlay,
+        safety.LocalLease(clock),
+        dict(cfg, auto=True),
+        manager.matrix,
+        clock,
+        feed=feed,
+    )
+    clock.return_value += 0.26
+    return instance
+
+
+@pytest.mark.parametrize("with_reader", [True, False])
+def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reader):
+    reader = status.Feed(clock=clock) if with_reader else None
+    m = Manager(
+        manager.touch,
+        manager.overlay,
+        safety.LocalLease(clock),
+        dict(cfg, auto=True),
+        manager.matrix,
+        clock,
+        feed=reader,
+    )
+    m.step()
+    assert m.state == "open"
+    clock.return_value += 0.26
+    m.step()
+    assert m.state == "locked" and m.view is ui.Notice.UNAVAILABLE
+    assert m.lock_on_start is False
+    m.unlock()
+    clock.return_value += 0.26
+    m.step()
+    assert m.state == "open"
+    clock.return_value += 59
+    m.step()
+    assert m.state == "open"
+    clock.return_value += 1
+    m.step()
+    assert m.state == "locked"
+
+
+@pytest.mark.parametrize("state", ["printing", "paused", "complete", "standby"])
+def test_lock_during_each_state(continuous, sample, state):
+    sample["status"]["print_stats"]["state"] = state
+    sample["status"]["virtual_sdcard"]["progress"] = 0.7
+    sample["status"]["idle_timeout"]["state"] = "Ready"
+    continuous.feed.poll()
+    assert continuous.lock()
+    expected = {"complete": "FINISHED", "standby": "STANDBY"}.get(state, state.upper())
+    assert continuous.view.state == expected
+    assert continuous.state == "locked"
+
+
+def test_whole_job_with_interrupted_telemetry(continuous, clock, sample):
+    m = continuous
+    s = sample["status"]
+    s["virtual_sdcard"]["progress"] = 0.625
+
+    def change(state, label, active=False, pause=False, target=0, temp=25):
+        s["print_stats"]["state"] = state
+        s["virtual_sdcard"]["is_active"] = active
+        s["pause_resume"]["is_paused"] = pause
+        s["extruder"].update(target=target, temperature=temp)
+        for _ in range(4):
+            clock.return_value += 0.25
+            m.step()
+        sample["eventtime"] = clock()
+        m.feed.poll()
+        m.step()
+        assert m.view.state == label and m.state == "locked"
+        m.touch.release.assert_not_called()
+
+    m.step()
+    change("standby", "IDLE")
+    change("standby", "HEATING", target=240)
+    m.key("PIN")
+    m.key("0")
+    change("printing", "PRINTING", active=True, target=240, temp=240)
+    assert m.view.nozzle == 240
+    change("paused", "PAUSED", pause=True, temp=230)
+    m.feed.fetch = Mock(side_effect=TimeoutError)
+    m.feed.poll()
+    m.step()
+    assert m.view is ui.Notice.UNAVAILABLE and m.pin == "0"
+    m.key("4")
+    m.feed.fetch = lambda **_: sample
+    change("printing", "PRINTING", active=True)
+    change("complete", "COOLING", temp=99)
+    change("complete", "FINISHED")
+    assert m.pin == "04" and m.view.percent == 100
+    m.key("2")
+    m.key("8")
+    assert m.state == "draining"
+    clock.return_value += 0.26
+    m.step()
+    assert m.state == "open"
+    m.touch.release.assert_called_once()
+
+
+def test_stuck_reader_never_blocks_pin_or_renews_input(continuous, clock):
+    started, resume = threading.Event(), threading.Event()
+
+    def blocked(**_):
+        started.set()
+        resume.wait(3)
+        raise TimeoutError
+
+    m = continuous
+    m.feed.fetch = blocked
+    try:
+        with m.feed:
+            assert started.wait(1)
+            assert m.lock()
+            for _ in range(30):
+                clock.return_value += 0.25
+                m.step()
+            for key in ["PIN", *"1234"]:
+                m.key(key)
+            assert m.wrong and m.state == "locked" and m.feed.thread.is_alive()
+            for key in "0428":
+                m.key(key)
+            assert m.state == "draining"
+            clock.return_value += 0.26
+            m.step()
+            assert m.state == "open"
+            assert m.touch.renew.call_count >= 30
+    finally:
+        resume.set()
+        m.feed.thread.join(1)
+    assert not m.feed.thread.is_alive()
+
+
+def test_fresh_display_cannot_resurrect_stalled_owner(continuous, clock, sample):
+    m = continuous
+    assert m.lock()
+    clock.return_value += safety.MAX_AGE + 0.01
+    sample["eventtime"] = clock()
+    m.feed.poll()
+    assert m.feed.current().state == "IDLE"
+    m.step()
+    assert m.state == "open"
+    m.touch.release.assert_called_once()
+
+
+def test_missing_or_duplicate_status_expires_without_unlock(continuous, clock, sample):
+    m = continuous
+    m.feed.poll()
+    assert m.lock() and m.view.state == "IDLE"
+    for _ in range(18):
+        clock.return_value += 0.25
+        m.feed.poll()
+        m.step()
+    assert m.state == "locked"
+    assert m.view is ui.Notice.UNAVAILABLE
+    m.overlay.paint.assert_called_once_with(ui.render(keypad=False, job=ui.Notice.UNAVAILABLE))
+
+
+@pytest.mark.parametrize("bad", [None, False, {}, float("nan"), "100", -1, 1.01])
+def test_bad_progress_cannot_affect_capture(continuous, sample, bad):
+    s = sample["status"]
+    s["print_stats"]["state"] = "printing"
+    s["virtual_sdcard"]["progress"] = bad
+    continuous.feed.poll()
+    assert continuous.lock()
+    assert continuous.view is ui.Notice.UNAVAILABLE
+
+
+def test_machine_fault_stays_visible_during_pin(continuous, sample):
+    sample["status"]["webhooks"]["state"] = "shutdown"
+    continuous.feed.poll()
+    assert continuous.lock()
+    assert continuous.view is ui.Notice.FAULT
+    continuous.key("PIN")
+    continuous.overlay.paint.assert_called_once_with(ui.render(job=ui.Notice.FAULT))
+
+
+def test_qualification_is_separate_and_trials_never_use_continuous():
+    p = dict(
+        firmware="1.2",
+        mode="continuous",
+        plane=13,
+        matrix=[1, 0, 0, 0, 1, 0],
+        input_verified=True,
+        overlay_verified=True,
+        independent_stop_verified=True,
+        active_states_verified=True,
+        emergency_route_verified=True,
+    )
+    assert config.profile(p, "1.2", "daemon")
+    for key in [k for k in p if k.endswith("_verified")]:
+        for value in (False, None, 1, "true"):
+            with pytest.raises(ValueError):
+                config.profile(dict(p, **{key: value}), "1.2", "daemon")
+    for stage in ("poc", "display-test"):
+        with pytest.raises(ValueError):
+            config.profile(p, "1.2", stage)
+    with pytest.raises(ValueError):
+        config.profile(dict(p, mode="unknown"), "1.2", "daemon")

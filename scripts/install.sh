@@ -33,7 +33,7 @@ rollback() {
 trap rollback EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$etc" "$app/qidi_child_lock"
-for module in __init__ cli config display manager owner runtime safety touch ui; do
+for module in __init__ cli config display manager owner runtime safety status touch ui; do
     install -m 0644 "src/qidi_child_lock/$module.py" "$app/qidi_child_lock/"
 done
 install -m 0755 scripts/qidi-child-lock "$cli"
