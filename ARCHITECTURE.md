@@ -23,6 +23,8 @@ The input queue preserves all complete taps across reads. Each loop verifies at 
 
 ## Input recovery independent of the UI
 
+The fourth digit starts a single background PIN check with a private verifier snapshot. The main loop displays CHECKING and keeps renewing the input lease. The worker has no device handles or permission to renew. The main loop checks the result after validating the lease. Closing a session or requesting unlock detaches the pending result. Later contacts remain ordered and are drained after a correct PIN. A four-second verification timeout, worker error or backlog beyond 4,096 events follows the ordinary fault release path. The 650 ms input timer stays in effect throughout.
+
 A grab requires a monotonic timestamp from the selected policy. The input process arms a real-time [interval timer](https://man7.org/linux/man-pages/man2/setitimer.2.html) before EVIOCGRAB. It subtracts elapsed sample age from 650 ms. Only a strictly newer, still valid sample can renew the timer before expiry. Reads, queued taps, DRM work and service watchdog notifications cannot renew the grab. Default SIGALRM disposition ends the input process even if the manager is stalled. EOF on the private connection also closes the descriptor. Calls to the owner have a 150 ms socket timeout per operation, with no reuse after errors.
 
 The service uses [mixed termination](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html) to give the manager a chance to drain normally before the final group kill. The two-second systemd watchdog and ten-second trial alarm are additional limits. The shorter input timer applies to both modes. See the [failure audit and measurement procedure](QUALIFICATION.md).

@@ -104,6 +104,7 @@ def render(
     *,
     job=None,
     keypad=True,
+    checking=False,
     unlocked=False,
 ):
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
@@ -201,6 +202,8 @@ def render(
         rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
     if draining:
         text("LIFT FINGERS", 104, prompt_y, accent)
+    elif checking:
+        text("CHECKING", 104, prompt_y, accent)
     elif wrong:
         text("WRONG PIN", 104, prompt_y, 0xFF897C)
     else:

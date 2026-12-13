@@ -20,7 +20,7 @@ A child may tap repeatedly, drag, use multiple fingers, hold a contact across an
 | Preparation, config and DRM ownership checks | Stale permission before grab | Prepare first. Recheck the profile, current settings, shutdown flag and sample age before acquisition. The input owner independently checks age. |
 | EVIOCGRAB, slot snapshots, reads and release | Device I/O stalls | Private process owns evdev. The timer is armed before capture and disarmed after release. IPC failure closes the connection and requests process termination. |
 | Rendering, framebuffer write, SETPLANE, plane checks | Main loop may be unable to poll | The independent timer keeps running. Late work cannot renew an expired sample. Check age around rendering and before using late results. |
-| PIN hashing and application logging | CPU starvation or blocked output | No PIN computation or logging in the owner. Recheck age after hashing. Release before reporting a safety fault. |
+| PIN hashing and application logging | CPU starvation or blocked output | Background verification with a four-second deadline. Check age before accepting the result. No PIN computation or logging in the input owner. Release before reporting a safety fault. |
 | Moonraker query | Slow or partial answer | Continuous mode reads the latest display value without waiting. Cold-idle checks wait up to 250 ms, capped by remaining clearance. Discard delayed results and refuse malformed data. |
 | Normal drain and RMFB | New touch during removal, blocked driver | Require quiet, contacts up and empty queue, then remove the plane, check age and contacts again. The owner timer continues throughout removal. |
 | Fault cleanup, crash or stalled watchdog | DRM cleanup can block | Request input release before cleanup. On controller death the private socket closes. If the manager hangs, sample expiry ends the owner independently. A stalled display may remain visible. |
@@ -62,6 +62,10 @@ Cold-idle mode requires a successful renewal before display preparation or touch
 180 tests passed under WSL with Python 3.12 and pytest 8.4.2. The real service loop ran with a simulated touch owner, overlay, profile and unavailable status reader. Separate process tests used a temporary file lock in place of evdev and exercised both policies during presentation, removal, rendering and PIN stalls. Tests covered acquiring during printing, pause, completion and standby, boot locking with or without a reader, inactivity, a blocked reader, stale data and PIN editing across transitions. Ruff and shell syntax checks passed. Installation and removal ran under temporary paths with simulated preflight and service control.
 
 A read-only Q2 response was rendered on the workstation. The observed state was standby. No active job was used, no physical controls were tested and no qualification flag was set on the printer. The separate heartbeat addresses the dependency on telemetry. It does not restore stock emergency access.
+
+## PIN timing on ARM, 2026-12-13
+
+One in-memory trial on a Q2 with Python 3.9.2 measured 794 ms for verification of an ephemeral PIN. This exceeded the 650 ms input lease. Rendering four frames in RAM took 24–58 ms per frame. No physical input or display was used for these measurements. The verifier now runs in a separate thread. Linux regression tests hold verification for 900 ms with a real input-owner subprocess and a file lock standing in for evdev. Incorrect input keeps the lock and correct input requests draining. A separate set of tests stalls the main loop itself during result polling to verify that the input lease still expires.
 
 ## Physical work still blocked
 

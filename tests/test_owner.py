@@ -2,6 +2,7 @@
 
 import fcntl
 import signal
+import threading
 import time
 from pathlib import Path
 from unittest.mock import Mock
@@ -87,7 +88,7 @@ def test_deadline_is_relative_to_sample(monkeypatch):
         owner._arm(100.49, 99)
 
 
-@pytest.mark.parametrize("stall", ["show", "remove", "render", "pin"])
+@pytest.mark.parametrize("stall", ["show", "remove", "render", "pin-poll"])
 @pytest.mark.parametrize("continuous", [False, True])
 def test_recovery_under_owner_independent_stall(
     isolated, manager, sample, stall, monkeypatch, continuous
@@ -130,21 +131,55 @@ def test_recovery_under_owner_independent_stall(
         elif stall == "render":
             manager.key("PIN")
             monkeypatch.setattr(ui, "render", stalled)
-        elif stall == "pin":
+        elif stall == "pin-poll":
             manager.key("PIN")
             manager.pin = "123"
-            monkeypatch.setattr(config, "verify", stalled)
+            manager.key("1")
+            monkeypatch.setattr(manager, "poll_pin", stalled)
 
     with pytest.raises(OSError):
         if stall == "show":
             manager.lock()
-        elif stall == "remove":
+        elif stall in ("remove", "pin-poll"):
             manager.step()
         else:
             manager.key("1")
     assert len(observed) == 1
     print(f"{stall}: descriptor released by {observed[0] * 1000:.0f} ms after sample")
     assert 0.60 <= observed[0] <= 1.0
+
+
+@pytest.mark.parametrize("valid", [False, True])
+def test_slow_verification_cannot_drop_grab(isolated, manager, monkeypatch, valid):
+    device, held = isolated
+    gate = threading.Event()
+
+    def verify(*_):
+        assert gate.wait(3)
+        return valid
+
+    monkeypatch.setattr(config, "verify", verify)
+    manager.touch = device
+    manager.clock = time.monotonic
+    manager.guard = safety.LocalLease()
+    manager.activity = manager.clock() - 1
+    assert manager.lock()
+    for key in ["PIN", *"1234"]:
+        manager.key(key)
+    deadline = manager.clock() + 0.9
+    try:
+        while manager.clock() < deadline:
+            manager.step()
+            assert held() and manager.state == "locked"
+            time.sleep(0.025)
+    finally:
+        gate.set()
+    manager.checking.worker.join(1)
+    manager.step()
+    assert held()
+    assert manager.state == ("draining" if valid else "locked")
+    assert manager.wrong == (not valid)
+    manager.close()
 
 
 def test_release_before_fault_cleanup(manager, sample, clock):

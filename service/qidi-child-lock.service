@@ -1,5 +1,5 @@
 [Unit]
-Description=Experimental idle-only Q2 touch guard
+Description=Experimental Q2 touchscreen guard
 After=moonraker.service qidi-client.service
 ConditionPathExists=/etc/qidi-child-lock/profile.json
 ConditionPathExists=/etc/qidi-child-lock/config.json

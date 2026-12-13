@@ -67,7 +67,7 @@ def test_lock_during_each_state(continuous, sample, state):
     assert continuous.state == "locked"
 
 
-def test_whole_job_with_interrupted_telemetry(continuous, clock, sample):
+def test_whole_job_with_interrupted_telemetry(continuous, clock, sample, finish_pin):
     m = continuous
     s = sample["status"]
     s["virtual_sdcard"]["progress"] = 0.625
@@ -106,6 +106,7 @@ def test_whole_job_with_interrupted_telemetry(continuous, clock, sample):
     assert m.pin == "04" and m.view.percent == 100
     m.key("2")
     m.key("8")
+    finish_pin(m)
     assert m.state == "draining"
     clock.return_value += 0.26
     m.step()
@@ -113,7 +114,7 @@ def test_whole_job_with_interrupted_telemetry(continuous, clock, sample):
     m.touch.release.assert_called_once()
 
 
-def test_stuck_reader_never_blocks_pin_or_renews_input(continuous, clock):
+def test_stuck_reader_never_blocks_pin_or_renews_input(continuous, clock, finish_pin):
     started, resume = threading.Event(), threading.Event()
 
     def blocked(**_):
@@ -132,9 +133,11 @@ def test_stuck_reader_never_blocks_pin_or_renews_input(continuous, clock):
                 m.step()
             for key in ["PIN", *"1234"]:
                 m.key(key)
+            finish_pin(m)
             assert m.wrong and m.state == "locked" and m.feed.thread.is_alive()
             for key in "0428":
                 m.key(key)
+            finish_pin(m)
             assert m.state == "draining"
             clock.return_value += 0.26
             m.step()

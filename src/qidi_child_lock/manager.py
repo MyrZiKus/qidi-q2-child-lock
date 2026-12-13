@@ -1,6 +1,7 @@
 """Input state machine with a separate expiring evdev owner. Forced release takes priority over draining."""
 
 import logging
+import threading
 import time
 from collections import deque
 
@@ -10,6 +11,26 @@ from .touch import ContactActive
 
 QUIET = 0.25
 POLL = 0.25
+PIN_BUDGET = 4.0
+MAX_PENDING_EVENTS = 4096
+
+
+class PinCheck:
+    """One result for one attempt. The worker has no access to the manager."""
+
+    def __init__(self, cfg, digits, clock):
+        self.deadline = clock() + PIN_BUDGET
+        self.valid = None
+
+        def verify():
+            try:
+                self.valid = config.verify(cfg, digits)
+            except Exception:
+                # Never put exceptions containing user data in the thread log.
+                pass
+
+        self.worker = threading.Thread(target=verify, daemon=True)
+        self.worker.start()
 
 
 class Manager:
@@ -25,6 +46,7 @@ class Manager:
         self.view = None
         self.activity = clock()
         self.pin = ""
+        self.checking = None
         self.wrong = False
         self.next_check = 0
         self.keypad_until = None
@@ -41,6 +63,7 @@ class Manager:
         finally:
             self.visible = False
             self.events.clear()
+            self.checking = None
             self.keypad_until = None
             self.testing = False
             self.state = "open"
@@ -105,6 +128,7 @@ class Manager:
             raise
 
     def unlock(self):
+        self.checking = None
         self.lock_on_start = False
         self.activity = self.clock()
         self.pin = ""
@@ -115,18 +139,19 @@ class Manager:
 
     def paint(self, draining=False):
         frame = ui.render(
-            len(self.pin),
+            4 if self.checking else len(self.pin),
             self.wrong,
             draining=draining,
             keypad=draining or self.keypad_until is not None,
             job=self.view,
+            checking=self.checking is not None,
         )
         self.check_age()
         self.overlay.paint(frame)
         self.check_age()
 
     def key(self, key):
-        if self.state != "locked" or key is None:
+        if self.state != "locked" or key is None or self.checking is not None:
             return
         if self.keypad_until is None:
             if key != "PIN":
@@ -137,13 +162,25 @@ class Manager:
         self.wrong = False
         self.pin = ui.edit_pin(self.pin, key)
         if len(self.pin) == 4:
-            valid = config.verify(self.cfg, self.pin)
-            self.check_age()
-            if valid:
-                self.unlock()
-                return
-            self.pin, self.wrong = "", True
+            self.checking = PinCheck(self.cfg.copy(), self.pin, self.clock)
+            self.pin = ""
         self.paint()
+
+    def poll_pin(self):
+        attempt = self.checking
+        if self.clock() >= attempt.deadline:
+            raise TimeoutError("PIN worker stalled")
+        if attempt.worker.is_alive():
+            return
+        self.check_age()
+        self.checking = None
+        if attempt.valid is True:
+            self.unlock()
+        elif attempt.valid is False:
+            self.wrong = True
+            self.paint()
+        else:
+            raise RuntimeError("PIN verification failed")
 
     def step(self):
         try:
@@ -164,8 +201,12 @@ class Manager:
             if self.visible:
                 self.overlay.check()
                 self.check_age()
-        if not self.events:
+        if self.checking is not None:
+            self.poll_pin()
+        if not self.events or self.checking is not None:
             self.events.extend(self.touch.read())
+            if len(self.events) > MAX_PENDING_EVENTS:
+                raise OSError("Input backlog exceeded")
         had_events = bool(self.events)
         if had_events:
             self.activity = self.clock()
@@ -185,6 +226,8 @@ class Manager:
             if current != self.view:
                 self.view = current
                 self.paint()
+        if self.checking is not None:
+            return
         if (
             self.state == "locked"
             and self.keypad_until is not None
