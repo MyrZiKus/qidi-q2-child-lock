@@ -9,7 +9,7 @@ SYNC = (0, 0, 0)
 
 
 def tap(key):
-    x, y, *_ = ui.KEYS[key]
+    x, y, *_ = ui.OPEN_PIN if key == "PIN" else ui.KEYS[key]
     return [
         (3, 57, 1),
         (3, 53, x + 20),
@@ -42,6 +42,9 @@ def test_keypad(manager, clock, caplog):
     caplog.set_level(logging.INFO)
     assert runtime.request(manager, b"lock") == b"locked"
     assert runtime.request(manager, b"status") == b"locked"
+    manager.touch.read.return_value = tap("PIN")
+    manager.step()
+    assert manager.keypad_until and not manager.pin
     for label in "1111":
         manager.touch.read.return_value = tap(label)
         manager.step()
@@ -130,6 +133,7 @@ def test_bad_stream(manager, event):
 
 def test_multiple_contacts(manager):
     manager.lock()
+    manager.key("PIN")
     manager.touch.read.return_value = (
         tap("5")[:5] + [(3, 47, 1), (3, 57, 2), SYNC, (3, 57, -1), (3, 47, 0)] + tap("5")[5:]
     )
@@ -217,13 +221,53 @@ def test_slow_prepare(manager, clock):
 
 def test_batched_pin(manager):
     assert manager.lock()
+    manager.key("PIN")
     manager.touch.read.return_value = sum((tap(key) for key in "0428"), [])
     manager.step()
     assert manager.state == "draining"
 
 
+def test_hidden_keys_and_opening_batch_cannot_enter_digits(manager):
+    assert manager.lock()
+    manager.overlay.show.assert_called_once_with(ui.render(keypad=False))
+    manager.touch.read.return_value = tap("1") + tap("2")
+    manager.step()
+    manager.overlay.paint.assert_not_called()
+    manager.touch.read.return_value = tap("PIN") + sum((tap(key) for key in "0428"), [])
+    manager.step()
+    assert manager.keypad_until and manager.state == "locked"
+    assert not manager.pin and not manager.wrong
+
+
+@pytest.mark.parametrize("keys", ["042", "1111"])
+def test_keypad_expires_without_releasing_input(manager, clock, keys):
+    assert manager.lock()
+    manager.key("PIN")
+    for key in keys:
+        manager.key(key)
+    assert manager.pin or manager.wrong
+    manager.keypad_until = clock()
+    manager.touch.read.return_value = tap("3")
+    manager.step()
+    assert manager.keypad_until is None and not manager.pin and not manager.wrong
+    assert manager.state == "locked"
+    manager.overlay.paint.assert_called_with(ui.render(keypad=False))
+    manager.touch.release.assert_not_called()
+
+
+def test_new_lock_starts_with_hidden_keys(manager, clock):
+    assert manager.lock()
+    manager.key("PIN")
+    manager.key("1")
+    manager.close()
+    clock.return_value += 1
+    assert manager.lock()
+    assert not manager.pin and manager.keypad_until is None
+
+
 def test_no_skipped_wrong_digit(manager):
     assert manager.lock()
+    manager.key("PIN")
     for keys in ("09", "4", "2", "8"):
         manager.touch.read.return_value = sum((tap(key) for key in keys), [])
         manager.step()
@@ -267,6 +311,7 @@ def test_authorization_changes_while_preparing(manager, clock):
 
 def test_remaining_taps_resume_after_safety_tick(manager, clock):
     assert manager.lock()
+    manager.key("PIN")
     manager.touch.read.return_value = sum((tap(key) for key in "99990428"), [])
     manager.step()
     assert manager.wrong and manager.state == "locked"
@@ -278,6 +323,7 @@ def test_remaining_taps_resume_after_safety_tick(manager, clock):
 
 def test_revoke_before_processing_buffered_taps(manager, clock, sample):
     assert manager.lock()
+    manager.key("PIN")
     manager.touch.read.return_value = sum((tap(key) for key in "99990428"), [])
     manager.step()
     assert manager.wrong and manager.state == "locked"

@@ -125,8 +125,10 @@ def test_recovery_under_owner_independent_stall(isolated, manager, sample, stall
 
             manager.overlay.close.side_effect = remove
         elif stall == "render":
+            manager.key("PIN")
             monkeypatch.setattr(ui, "render", stalled)
         elif stall == "pin":
+            manager.key("PIN")
             manager.pin = "123"
             monkeypatch.setattr(config, "verify", stalled)
 

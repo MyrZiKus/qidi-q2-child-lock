@@ -47,6 +47,10 @@ for file in scripts/*; do sh -n "$file" || exit 1; done
 - Fake clocks and status objects cover stale work, pauses, printing, heating, hot cooldown, telemetry loss and draining. Other tests cover process termination, startup cancellation, contact-at-deadline and configuration failure. No heater, motor, real display, kernel touchscreen or real emergency control was exercised.
 - An isolated staging run checked the installed launcher, systemd unit syntax, rollback, collision refusal and removal using temporary destinations and simulated privilege, service control and preflight. It did not start a system service. The desktop preview was also exercised with five synthetic scenes on Windows.
 
+## Offline lock screen checks, 2026-12-13
+
+155 tests passed under WSL with Python 3.12 and pytest 8.4.2. The simulated event stream checks the hidden keypad, opening batch, timeout, reset and recovery when the renderer or verifier stalls. The desktop model covers six scenes and the same 156 × 48 pixel STOP target throughout PIN entry, errors and unlock. Pressing it clears entry and latches a simulated stop until the next scene selection. No test establishes physical stop delivery or whether a child will notice the control. The daemon still makes only read-only telemetry requests and does not provide a substitute STOP. Hardware eligibility is unchanged.
+
 ## Follow-up on query timing
 
 On 2026-12-12, a read-only check on one Q2 running 01.01.02.01 found that consecutive loopback status samples were approximately one second apart. Even when the data is recent on arrival, a 650 ms permission cannot be renewed under these conditions. This observation does not establish timing on any other build. No firmware or service settings were changed.

@@ -1,6 +1,6 @@
 # QIDI Q2 Child Lock
 
-Experimental, offline touchscreen guard for the QIDI Q2. A four-digit keypad covers the stock interface while the printer is cold and idle. The intended use is preventing accidental taps by children. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
+Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps **ENTER PIN**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Only cold, idle machines are eligible. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
 **Hardware status · unverified.** No on-device grab or display test has been performed. Firmware serving object queries at one-second intervals cannot meet this build’s 650 ms renewal deadline. Keep the extension disabled on such systems. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
@@ -30,9 +30,13 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 ### Interactive preview on a PC
 
-Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Enter a temporary four-digit demo PIN on the keypad, then try clearing, correcting or unlocking it. Switch between idle, heating, printing, paused and cooling views. Close the window to forget the demo PIN. No printer connection, local settings or hardware access is involved.
+Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap **ENTER PIN**, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes clears partial input and locks the preview, including on **Finished**. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
+
+**Simulator only.** The outlined STOP in the lower left responds on press, even during PIN entry. Select a scene to reset the simulation. The service has no stop command and never draws this button. A software overlay intercepts the stock touch path. Keep the service disabled without independently verified emergency access.
 
 ![Proposed printing view using simulated values](demo/printing.png)
+
+[Idle](demo/idle.png) · [Keypad during printing](demo/keypad.png) · [Finished](demo/finished.png)
 
 Only the desktop preview supplies job data to the renderer. **Production locking during active states remains disabled.** The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
 

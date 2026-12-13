@@ -22,6 +22,7 @@ class Manager:
         self.pin = ""
         self.wrong = False
         self.next_check = 0
+        self.keypad_until = None
         self.retry = 0
         self.events = deque()
         self.testing = False
@@ -35,6 +36,7 @@ class Manager:
         finally:
             self.visible = False
             self.events.clear()
+            self.keypad_until = None
             self.testing = False
             self.state = "open"
             self.pin = ""
@@ -81,7 +83,7 @@ class Manager:
                 self.close()
                 return False
             if self.overlay:
-                frame = ui.render()
+                frame = ui.render(keypad=test)
                 self.check_age()
                 self.overlay.show(frame)
                 self.visible = True
@@ -106,7 +108,12 @@ class Manager:
                 self.paint(draining=True)
 
     def paint(self, draining=False):
-        frame = ui.render(len(self.pin), self.wrong, draining=draining)
+        frame = ui.render(
+            len(self.pin),
+            self.wrong,
+            draining=draining,
+            keypad=draining or self.keypad_until is not None,
+        )
         self.check_age()
         self.overlay.paint(frame)
         self.check_age()
@@ -114,6 +121,12 @@ class Manager:
     def key(self, key):
         if self.state != "locked" or key is None:
             return
+        if self.keypad_until is None:
+            if key != "PIN":
+                return
+        elif key == "PIN":
+            return
+        self.keypad_until = self.clock() + ui.PIN_TIMEOUT
         self.wrong = False
         self.pin = ui.edit_pin(self.pin, key)
         if len(self.pin) == 4:
@@ -160,12 +173,23 @@ class Manager:
                 self.lock()
             return
         self.check_age()
+        if (
+            self.state == "locked"
+            and self.keypad_until is not None
+            and self.clock() >= self.keypad_until
+        ):
+            self.keypad_until = None
+            self.pin, self.wrong = "", False
+            self.paint()
         # A single read can contain multiple complete contacts. Keep their
         # order, but run at most one expensive PIN verification per safety tick.
+        # Taps already in this read predate the keypad. Parse the entire
+        # batch for contact tracking, without treating any as visible digits.
+        keypad = self.keypad_until is not None
         while self.events:
             tap = self.touch.frames.feed(*self.events.popleft())
             if tap and self.state == "locked":
-                key = ui.hit(tap, self.matrix)
+                key = ui.hit(tap, self.matrix, keypad=keypad)
                 verifying = len(self.pin) == 3 and key is not None and key.isdigit()
                 self.key(key)
                 if verifying:

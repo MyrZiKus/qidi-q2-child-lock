@@ -2,6 +2,7 @@
 
 import struct
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -14,6 +15,7 @@ SCENES = {
     "Printing": ui.JobView("PRINTING", 62, 245, 75, 37),
     "Paused": ui.JobView("PAUSED", 62, 210, 75, 37),
     "Cooling": ui.JobView("COOLING", 100, 92, 53, 33),
+    "Finished": ui.JobView("FINISHED", 100, 32, 29, 26),
 }
 
 
@@ -38,28 +40,74 @@ def png(frame):
 
 
 class Demo:
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
         self.cfg = None
+        self.choose("Printing")
+
+    def choose(self, scene):
+        self.scene = scene
+        self.stopped = False
+        self.unlocked = False
+        self.hide()
+
+    def hide(self):
+        self.until = None
         self.pin = ""
         self.wrong = False
-        self.unlocked = False
-        self.scene = "Printing"
+
+    def expire(self):
+        if self.until is not None and self.clock() >= self.until:
+            self.hide()
+            return True
+        return False
+
+    def down(self, point):
+        if ui.contains(ui.DEMO_STOP, point):
+            self.hide()
+            self.unlocked = False
+            self.stopped = True
+            return None
+        return point
+
+    def up(self, start, end):
+        if start is None or self.stopped or self.expire():
+            return
+        if self.unlocked:
+            self.choose(self.scene)
+            return
+        key = ui.hit((start, end), [1, 0, 0, 0, 1, 0], keypad=self.until is not None)
+        self.press(key)
 
     def press(self, key):
-        if not key or self.unlocked:
+        if not key or self.unlocked or self.stopped:
             return
+        if self.until is None and key != "PIN":
+            return
+        self.until = self.clock() + ui.PIN_TIMEOUT
         self.wrong = False
         self.pin = ui.edit_pin(self.pin, key)
         if len(self.pin) == 4:
             if self.cfg is None:
                 self.cfg = config.change_pin(config.DEFAULT, self.pin)
+                self.hide()
             else:
                 self.unlocked = config.verify(self.cfg, self.pin)
                 self.wrong = not self.unlocked
+                if self.unlocked:
+                    self.hide()
             self.pin = ""
 
     def frame(self):
-        return ui.render(len(self.pin), self.wrong, job=SCENES[self.scene])
+        return ui.render(
+            len(self.pin),
+            self.wrong,
+            job=SCENES[self.scene],
+            keypad=self.until is not None,
+            demo=True,
+            stopped=self.stopped,
+            unlocked=self.unlocked,
+        )
 
 
 def run():
@@ -89,20 +137,15 @@ def run():
 
     def draw():
         screen.delete("all")
-        if model.unlocked:
-            screen.create_text(
-                240 * scale,
-                136 * scale,
-                text="UNLOCKED",
-                fill="#23c2f3",
-                font=("Segoe UI", 18 * scale, "bold"),
-            )
-            hint.configure(text="Click the screen to lock the simulator again.")
+        screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
+        screen.create_image(0, 0, anchor="nw", image=screen.image)
+        if model.stopped:
+            hint.configure(text="Simulated stop. Select a scene to reset.")
+        elif model.unlocked:
+            hint.configure(text="Tap the screen to lock again.")
         else:
-            screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
-            screen.create_image(0, 0, anchor="nw", image=screen.image)
             hint.configure(
-                text="Set a temporary four-digit demo PIN. Use the keypad."
+                text="Use ENTER PIN to set a temporary four-digit PIN."
                 if model.cfg is None
                 else "Enter your demo PIN to unlock. Close to forget it."
             )
@@ -110,26 +153,31 @@ def run():
     def choose(scene):
         nonlocal start
         start = None
-        model.scene = scene
-        model.unlocked = False
+        model.choose(scene)
         for button in buttons.winfo_children():
             button.configure(bg="#196581" if button["text"] == scene else "#263749")
         draw()
 
     def down(event):
         nonlocal start
-        start = (event.x // scale, event.y // scale)
+        start = model.down((event.x // scale, event.y // scale))
+        if start is None:
+            draw()
 
     def up(event):
         nonlocal start
         if start is None:
             return
-        if model.unlocked:
-            model.unlocked = False
-        else:
-            model.press(ui.hit((start, (event.x // scale, event.y // scale)), [1, 0, 0, 0, 1, 0]))
+        model.up(start, (event.x // scale, event.y // scale))
         start = None
         draw()
+
+    def tick():
+        nonlocal start
+        if model.expire():
+            start = None
+            draw()
+        window.after(100, tick)
 
     for scene in SCENES:
         tk.Button(
@@ -139,11 +187,12 @@ def run():
             fg="white",
             font=("Segoe UI", 10),
             relief="flat",
-            width=10,
+            width=8 if scale == 2 else 7,
         ).pack(side="left", padx=2)
     screen.bind("<ButtonPress-1>", down)
     screen.bind("<ButtonRelease-1>", up)
     choose(model.scene)
+    tick()
     window.mainloop()
 
 

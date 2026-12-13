@@ -5,6 +5,9 @@ import struct
 from dataclasses import dataclass
 
 W, H = 480, 272
+PIN_TIMEOUT = 15
+OPEN_PIN = (246, 171, 184, 56)
+DEMO_STOP = (26, 201, 156, 48)
 KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
@@ -40,7 +43,7 @@ class JobView:
     chamber: int
 
     def __post_init__(self):
-        if self.state not in ("PRINTING", "PAUSED", "HEATING", "COOLING"):
+        if self.state not in ("PRINTING", "PAUSED", "HEATING", "COOLING", "FINISHED"):
             raise ValueError("Invalid job state")
         if type(self.percent) is not int or not 0 <= self.percent <= 100:
             raise ValueError("Invalid progress")
@@ -58,21 +61,41 @@ def edit_pin(pin, key):
     return pin
 
 
-def hit(tap, matrix):
+def contains(bounds, point):
+    left, top, w, h = bounds
+    x, y = point
+    return left <= x < left + w and top <= y < top + h
+
+
+def hit(tap, matrix, *, keypad=True):
     a, b, c, d, e, f = matrix
 
     def key(point):
         x, y = point
         u, v = a * x + b * y + c, d * x + e * y + f
-        for label, (left, top, w, h) in KEYS.items():
-            if left <= u < left + w and top <= v < top + h:
+        if not keypad:
+            return "PIN" if contains(OPEN_PIN, (u, v)) else None
+        for label, bounds in KEYS.items():
+            if contains(bounds, (u, v)):
                 return label
 
     first, last = map(key, tap)
     return first if first == last else None
 
 
-def render(count=0, wrong=False, draining=False, *, job=None):
+def render(
+    count=0,
+    wrong=False,
+    draining=False,
+    *,
+    job=None,
+    keypad=True,
+    demo=False,
+    stopped=False,
+    unlocked=False,
+):
+    if (stopped or unlocked) and not demo:
+        raise ValueError("Simulated states require the desktop demo")
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
     pixels = bytearray(struct.pack("<I", bg) * (W * H))
 
@@ -95,33 +118,58 @@ def render(count=0, wrong=False, draining=False, *, job=None):
                             rect(x + k * scale, y + j * scale, scale, scale, color)
             x += 6 * scale
 
+    def lock(cx, top):
+        rect(cx - 17, top, 34, 41, accent, 16)
+        rect(cx - 11, top + 6, 22, 32, 0x182737, 11)
+        rect(cx - 25, top + 21, 50, 37, accent, 6)
+        rect(cx - 5, top + 31, 10, 10, bg, 5)
+        rect(cx - 2, top + 36, 4, 12, bg)
+
     rect(12, 12, 184, 248, 0x182737, 12)
     if job is None:
-        rect(87, 43, 34, 41, accent, 16)
-        rect(93, 49, 22, 32, 0x182737, 11)
-        rect(79, 64, 50, 37, accent, 6)
-        rect(99, 74, 10, 10, bg, 5)
-        rect(102, 79, 4, 12, bg)
-        text("CHILD LOCK", 104, 119, white)
-        dots_y, prompt_y = 157, 207
+        if keypad and not stopped and not unlocked:
+            lock(104, 30)
+        else:
+            text("QIDI Q2", 104, 56, white, 3)
+        text("STOPPED" if stopped else ("IDLE" if demo else "CHILD LOCK"), 104, 103, white)
+        dots_y, prompt_y = (135, 165) if demo else (157, 207)
     else:
         color = {"PAUSED": 0xFFD072, "HEATING": 0xFFAB70, "COOLING": 0x7FCCFF}.get(
             job.state, accent
         )
-        text(job.state, 104, 27, color)
-        text(f"{job.percent}%", 104, 51, white, 3)
-        rect(28, 83, 152, 6, 0x354A5C, 3)
+        text("STOPPED" if stopped else job.state, 104, 23, 0xFF897C if stopped else color)
+        text(f"{job.percent}%", 104, 43, white, 3)
+        rect(28, 71, 152, 5, 0x354A5C, 2)
         filled = round(job.percent * 1.52)
         if filled:
-            rect(28, 83, filled, 6, color, min(3, filled // 2))
+            rect(28, 71, filled, 5, color, min(2, filled // 2))
         for i, (name, value) in enumerate(
             (("NOZZLE", job.nozzle), ("BED", job.bed), ("CHAMBER", job.chamber))
         ):
-            y = 104 + i * 25
+            y = 86 + i * 20
             text(name, 29 + 6 * len(name), y, 0xA8BECE)
             text(f"{value:3} C", 151, y, white)
-        rect(28, 181, 152, 1, 0x354A5C)
-        dots_y, prompt_y = 196, 228
+        dots_y, prompt_y = 151, 176
+    if demo:
+        # Only the simulator owns a STOP action. Never paint a dummy on hardware.
+        x, y, w, h = DEMO_STOP
+        rect(x, y, w, h, 0xFF897C, 8)
+        rect(x + 2, y + 2, w - 4, h - 4, 0x182737, 6)
+        rect(x + 39, y + 17, 14, 14, 0xFF897C, 2)
+        text("STOP", 119, y + 17, white)
+    if stopped or unlocked or not keypad:
+        rect(208, 12, 260, 248, 0x182737, 12)
+        if stopped:
+            text("SIMULATED", 338, 99, white)
+            text("STOPPED", 338, 133, 0xFF897C, 3)
+        elif unlocked:
+            text("UNLOCKED", 338, 123, accent, 3)
+        else:
+            lock(338, 49)
+            text("LOCKED", 338, 125, white)
+            rect(*OPEN_PIN, panel, 9)
+            text("ENTER PIN", 338, 192, white)
+        return bytes(pixels)
     for i in range(4):
         rect(57 + 26 * i, dots_y, 16, 16, accent if i < count else 0x50687C, 8)
     if draining:
