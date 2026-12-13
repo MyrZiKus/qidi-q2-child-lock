@@ -49,19 +49,19 @@ class Demo:
         self.unlocked = False
         self.relock_at = None
         self.stop = ui.StopState.READY if with_stop else None
+        self.hold = ui.StopHold()
         self.hide()
 
     def choose(self, scene):
+        self.hold.cancel()
         self.scene = scene
         if self.stop:
             self.stop = ui.StopState.READY
 
     def down(self, point):
+        self.hold.cancel()
         if self.stop and ui.contains(ui.STOP, point):
-            self.stop = ui.StopState.DEMO
-            self.unlocked = False
-            self.relock_at = None
-            self.hide()
+            self.hold.begin(point, self.clock())
             return None
         return point
 
@@ -71,6 +71,13 @@ class Demo:
         self.wrong = False
 
     def expire(self):
+        previous = self.hold.progress
+        if self.stop and self.hold.advance(self.clock()):
+            self.stop = ui.StopState.DEMO
+            self.unlocked = False
+            self.relock_at = None
+            self.hide()
+            return True
         if self.unlocked and self.clock() >= self.relock_at:
             self.unlocked = False
             self.relock_at = None
@@ -79,9 +86,10 @@ class Demo:
         if self.until is not None and self.clock() >= self.until:
             self.hide()
             return True
-        return False
+        return previous != self.hold.progress
 
     def up(self, start, end):
+        self.hold.cancel()
         if start is None or self.expire():
             return
         if self.unlocked:
@@ -120,6 +128,7 @@ class Demo:
             keypad=self.until is not None,
             unlocked=self.unlocked,
             stop=self.stop,
+            hold=self.hold.progress,
         )
 
 
@@ -251,7 +260,9 @@ def run():
         screen.delete("all")
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
-        if model.stop is ui.StopState.DEMO:
+        if model.hold.progress:
+            hint.configure(text="Hold for 2 seconds. Release or move away to cancel.")
+        elif model.stop is ui.StopState.DEMO:
             hint.configure(text="Simulated STOP only. Choose a scene to reset.")
         elif model.unlocked:
             hint.configure(text="Tap to lock again or wait 60 seconds.")
@@ -278,22 +289,34 @@ def run():
 
     def up(event):
         nonlocal start
-        if start is None:
-            return
         model.up(start, (event.x // scale, event.y // scale))
         start = None
         draw()
+
+    def move(event):
+        if model.hold.progress:
+            model.hold.move((event.x // scale, event.y // scale))
+            if not model.hold.progress:
+                draw()
+
+    def cancel(event):
+        nonlocal start
+        start = None
+        if model.hold.progress:
+            model.hold.cancel()
+            draw()
 
     def tick():
         nonlocal start
         if model.expire():
             start = None
             draw()
-        window.after(100, tick)
+        window.after(50, tick)
 
     def toggle():
         nonlocal start
         start = None
+        model.hold.cancel()
         model.stop = ui.StopState.READY if variant.get() else None
         draw()
 
@@ -319,6 +342,9 @@ def run():
             width=8 if scale == 2 else 6,
         ).pack(side="left", padx=2)
     screen.bind("<ButtonPress-1>", down)
+    screen.bind("<B1-Motion>", move)
+    screen.bind("<Leave>", cancel)
+    window.bind("<FocusOut>", cancel)
     screen.bind("<ButtonRelease-1>", up)
     choose(model.scene)
     tick()

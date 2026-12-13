@@ -79,6 +79,10 @@ One in-memory trial on a Q2 with Python 3.9.2 measured 794 ms for verification o
 
 One Q2 reported no legacy overlay, an occupied primary and an unused XR24 cursor above it. The suggested cursor size was 64 × 64. The driver accepted an atomic TEST_ONLY request for a private 480 × 272 framebuffer. The cursor was still unbound afterwards. [DRM cursor capabilities](https://docs.kernel.org/gpu/drm-uapi.html#drm-cap-cursor-width) describe a usable size, not a proof of fullscreen visibility. This test does not qualify input, visibility, warning delivery or emergency access. No output was committed. A second in-memory exercise on ARM with mock input and display kept renewing the lease during both incorrect and correct PIN attempts (876 and 901 ms, three renewals each).
 
+## Gesture change in 0.2.0a6
+
+The optional overlay STOP uses a two-second hold. Offline tests cover silent contacts, cancellation on release or exit, extra contacts, partial reports, pending releases, completion of a print, calibration, PIN entry and one request per hold. Requests use a fake transport. This does not qualify the overlay for physical use.
+
 ## Portable alpha and optional STOP
 
 Offline checks cover first contact, held input, entry from outside the target, multiple contacts, PIN verification, release, calibration, denied or absent acknowledgement and a blocked worker. HTTP tests use fakes. The desktop preview never transmits commands. Installation tests use temporary Linux paths and mock system services. No live STOP request, printer installation of this alpha or physical macOS run has been performed. Existing installations remain unchanged.

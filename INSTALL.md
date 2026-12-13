@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The 0.2.0a5 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The 0.2.0a6 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -10,9 +10,9 @@ The 0.2.0a5 package includes an offline cooperative panel demo. Installing the P
 |---|---|
 | ![Silent status view](demo/printing.png) | ![Status view with STOP](demo/stop.png) |
 | ![PIN entry](demo/keypad.png) | ![PIN entry with STOP](demo/stop-keypad.png) |
-| Small lock at top left. No command to stop the printer. | The lower-left button can interrupt a job on the first touch, including during PIN entry. |
+| Small lock at top left. No command to stop the printer. | Hold the lower-left STOP for two seconds, including during PIN entry. |
 
-The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can press it. There is no confirmation, delay or PIN for this action. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver. Exclusive capture suppresses stock touchscreen actions. **If stock emergency controls cannot be reached during capture, use only preview and diagnosis.** Starting with 0.2.0a4, the driver requires a fresh profile and rejects obsolete fields. See [qualification limits](QUALIFICATION.md).
+The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can still trigger it by holding for two seconds. There is no additional confirmation or PIN. The two-second delay applies only to this optional software control. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver. Exclusive capture suppresses stock touchscreen actions. **If stock emergency controls cannot be reached during capture, use only preview and diagnosis.** Starting with 0.2.0a4, the driver requires a fresh profile and rejects obsolete fields. See [qualification limits](QUALIFICATION.md).
 
 ## 1. Prepare your computer
 
@@ -24,7 +24,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a5.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a5.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a5.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a6.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a6.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a6.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 
@@ -65,6 +65,8 @@ python3 desktop/setup_q2.py install --host q2.local --with-stop
 The standard install leaves the profile absent. The STOP install places an **unqualified** preset in `/etc/qidi-child-lock/profile.json`. Both omit the PIN and leave the unit inactive and disabled. A successful installation says nothing about display visibility, physical STOP delivery or input calibration. Do not copy qualification flags from another printer. Read [hardware checks](README.md#physical-qualification-checklist) before doing any further work. Never test a stop on an active print.
 
 ## Interpreting STOP
+
+Hold one finger inside the button until the ring fills. Releasing early, leaving the button or adding a second contact cancels the hold. Sliding back in cannot resume it. A completed hold sends at most one request. The cooperative panel demonstration has a separate host-owned STOP that stays immediate. The overlay never changes a native control's timing.
 
 - **SIMULATED** appears in the PC preview. No request was sent.
 - **SENDING** means one local request is pending. Repeated taps during that request do not create more requests.

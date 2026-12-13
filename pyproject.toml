@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qidi-q2-child-lock"
-version = "0.2.0a5"
+version = "0.2.0a6"
 description = "Experimental local touchscreen guard for QIDI Q2"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}

@@ -9,6 +9,8 @@ W, H = 480, 272
 PIN_TIMEOUT = 15
 OPEN_PIN = (20, 16, 48, 48)
 STOP = (26, 201, 156, 48)
+STOP_SECONDS = 2.0
+STOP_STEPS = 32
 KEYS = {
     label: (208 + 88 * (i % 3), 12 + 64 * (i // 3), 80, 56)
     for i, label in enumerate("123456789C0<")
@@ -90,6 +92,37 @@ def contains(bounds, point):
     return left <= x < left + w and top <= y < top + h
 
 
+class StopHold:
+    """Shared by the preview and the optional overlay, independent of transport."""
+
+    def __init__(self):
+        self.cancel()
+
+    def cancel(self):
+        self.started = None
+        self.progress = 0
+
+    def begin(self, point, now):
+        self.cancel()
+        if contains(STOP, point):
+            self.started = now
+            self.progress = 1
+
+    def move(self, point):
+        if not contains(STOP, point):
+            self.cancel()
+
+    def advance(self, now):
+        if self.started is None:
+            return False
+        elapsed = now - self.started
+        if elapsed >= STOP_SECONDS:
+            self.cancel()
+            return True
+        self.progress = 1 + int((STOP_STEPS - 1) * max(0, elapsed) / STOP_SECONDS)
+        return False
+
+
 def screen_point(point, matrix):
     a, b, c, d, e, f = matrix
     x, y = point
@@ -120,6 +153,7 @@ def render(
     checking=False,
     unlocked=False,
     stop=None,
+    hold=0,
 ):
     bg, panel, accent, white = 0x101923, 0x263749, 0x23C2F3, 0xF5FAFF
     pixels = bytearray(struct.pack("<I", bg) * (W * H))
@@ -154,9 +188,14 @@ def render(
 
     def stop_control():
         x, y, w, h = STOP
-        rect(x, y, w, h, 0xC52D3C, 8)
-        rect(x + 24, y + 16, 16, 16, white, 2)
-        text("STOP", x + 91, y + 14, white, 3)
+        rect(x, y, w, h, 0xB92938 if hold else 0x96303B, 8)
+        for i in range(STOP_STEPS):
+            angle = math.tau * i / STOP_STEPS
+            dx, dy = round(16 * math.sin(angle)), round(16 * math.cos(angle))
+            rect(x + 26 + dx, y + 22 - dy, 4, 4, white if i < hold else 0xD97D85, 2)
+        rect(x + 22, y + 18, 12, 12, white, 2)
+        text("STOP", x + 98, y + 7, white)
+        text("HOLD 2S", x + 98, y + 26, white)
         if stop.value and not keypad:
             feedback = 0xFF897C if stop is StopState.FAILED else white
             text(stop.value, 313, 218, feedback)

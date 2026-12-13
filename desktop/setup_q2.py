@@ -97,7 +97,7 @@ def main(argv=None):
     parser.add_argument(
         "--with-stop",
         action="store_true",
-        help="Add a one-touch software emergency stop (preview or install)",
+        help="Add a software STOP with a two-second hold (preview or install)",
     )
     args = parser.parse_args(argv)
     interactive = args.action is None
@@ -111,7 +111,7 @@ def main(argv=None):
         args.action = ACTIONS[int(answer) - 1]
         if args.action in ("preview", "install") and not args.with_stop:
             args.with_stop = (
-                input("Include one-touch emergency STOP? [y/N] ").strip().lower() == "y"
+                input("Include STOP with a two-second hold? [y/N] ").strip().lower() == "y"
             )
     if args.with_stop and args.action not in ("preview", "install"):
         parser.error("--with-stop is only for preview or install")

@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from setup_q2 import FILES, ROOT
 
-NAME = "qidi-q2-child-lock-0.2.0a5"
+NAME = "qidi-q2-child-lock-0.2.0a6"
 PUBLIC = (
     "README.md",
     "INSTALL.md",
@@ -28,6 +28,7 @@ PUBLIC = (
     "demo/finished.png",
     "demo/keypad.png",
     "demo/stop.png",
+    "demo/stop-hold.png",
     "demo/stop-keypad.png",
     "pyproject.toml",
     *FILES,

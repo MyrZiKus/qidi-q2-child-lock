@@ -10,8 +10,8 @@ Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides t
 
 | Standard · default | With STOP · opt in |
 |---|---|
-| ![Status view](demo/printing.png) | ![Status view with one-touch STOP](demo/stop.png) |
-| The lock icon opens PIN entry. No printer commands. | One press can end a print and put Klipper in shutdown. No PIN or confirmation. |
+| ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
+| The lock icon opens PIN entry. No printer commands. | Hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
 
 **[Windows, macOS and Linux installation guide](INSTALL.md)** · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
 
@@ -43,7 +43,7 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **No data** and **Fault**. A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Show simulated STOP** or pass `--with-stop` to preview the other edition. This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Show simulated STOP** or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
 
 ![Proposed printing view using simulated values](demo/printing.png)
 
