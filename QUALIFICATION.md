@@ -2,7 +2,7 @@
 
 2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
 
-**Decision — no qualified Q2 deployment.** The original cold-idle gate remains the default and is mandatory for trials. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. Its one-second query cadence is incompatible with the cold-idle trials. The extension has not been installed or run on a Q2.
+**Decision — no qualified Q2 deployment.** The original cold-idle gate remains the default and is mandatory for trials. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. Its one-second query cadence is incompatible with the cold-idle trials. No touchscreen capture or visible presentation has been performed on a Q2.
 
 ## Hazards and design options
 
@@ -66,6 +66,10 @@ A read-only Q2 response was rendered on the workstation. The observed state was 
 ## PIN timing on ARM, 2026-12-13
 
 One in-memory trial on a Q2 with Python 3.9.2 measured 794 ms for verification of an ephemeral PIN. This exceeded the 650 ms input lease. Rendering four frames in RAM took 24–58 ms per frame. No physical input or display was used for these measurements. The verifier now runs in a separate thread. Linux regression tests hold verification for 900 ms with a real input-owner subprocess and a file lock standing in for evdev. Incorrect input keeps the lock and correct input requests draining. A separate set of tests stalls the main loop itself during result polling to verify that the input lease still expires.
+
+## Q2 cursor probe, 2026-12-13
+
+One Q2 reported no legacy overlay, an occupied primary and an unused XR24 cursor above it. The suggested cursor size was 64 × 64. The driver accepted an atomic TEST_ONLY request for a private 480 × 272 framebuffer. The cursor was still unbound afterwards. [DRM cursor capabilities](https://docs.kernel.org/gpu/drm-uapi.html#drm-cap-cursor-width) describe a usable size, not a proof of fullscreen visibility. This test does not qualify input, visibility, warning delivery or emergency access. No output was committed. A second in-memory exercise on ARM with mock input and display kept renewing the lease during both incorrect and correct PIN attempts (876 and 901 ms, three renewals each).
 
 ## Physical work still blocked
 

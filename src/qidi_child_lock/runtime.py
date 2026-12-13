@@ -169,12 +169,10 @@ def run(stage):
         signal.signal(sig, stop)
     version = platform_check()
     if stage == "probe":
-        with closing(touch.Touch()) as device, open(display.card(), "rb", buffering=0) as card:
+        with closing(touch.Touch()) as device:
             print("Touch", device.path)
-            crtc, planes = display.resources(card.fileno())
-            print("CRTC", crtc, "free XR24 overlays", planes)
-            if not planes:
-                raise ValueError("No compatible overlay")
+            crtc, planes, kind = display.probe()
+            print("CRTC", crtc, "free XR24", kind, planes)
         return
     mutex = os.open(config.ROOT, os.O_RDONLY | os.O_DIRECTORY)
     try:
