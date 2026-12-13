@@ -4,13 +4,17 @@
 
 **Decision — no qualified Q2 deployment.** Cold idle remains the default. The separate offline regression trial requires a fully qualified continuous profile. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. One-second queries prevented synchronous renewal on the original trials. One Q2 has demonstrated visible output and passive PIN entry. No exclusive capture was performed on that Q2.
 
+## Product requirement revised 2026-12-13
+
+The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Its activation checks still apply.
+
 ## Hazards and design options
 
 A child may tap repeatedly, drag, use multiple fingers, hold a contact across an unlock or touch the screen while a remote job starts. Adults must still see machine state, faults and emergency controls. The keypad is an accidental-input barrier. Anyone with administrative access can reset the verifier. Keep children physically separated from the machine.
 
 1. Prefer a vendor-supported lock if it consumes unintended touches while preserving status, warnings and emergency actions. Investigate menus on the exact build. Strings in a client binary cannot demonstrate this behavior.
 2. The current full-screen overlay and exclusive grab hide and suppress the panel. They cannot preserve access to a touchscreen emergency action. A transparent hole in the overlay cannot route a physical touch through EVIOCGRAB. A special PIN-free software button would still depend on a working daemon. Do not emulate or forward emergency taps.
-3. A future design needs confirmed independent emergency access plus a verified way to keep all required stock emergency actions reachable. Investigate vendor routing first. If that cannot be demonstrated, do not enable exclusive capture for active states. A separate physical guard also requires testing for accidental activation, removal and emergency access.
+3. A future design must keep the stock emergency actions reachable without entering a PIN. Investigate vendor routing first. If that cannot be demonstrated, do not enable exclusive capture for active states. A separate physical guard also requires testing for accidental activation, removal and emergency access.
 4. The standard screen presents progress and temperatures without printer controls. The optional STOP preset adds one software emergency action. The continuous reader displays timestamped job and temperature data with explicit fault and missing-data states. Stock warnings still require physical validation. No remote-control integration is changed.
 
 ## Blocking-operation audit
@@ -79,12 +83,12 @@ Offline checks cover first contact, held input, entry from outside the target, m
 
 On a Windows computer a ten-second reader exercise with live Q2 GET responses produced 40 local ticks and 11 status samples. Clock origins were aligned for that timing exercise. It cannot certify absolute age on the printer. On a WSL2 virtual touchscreen, `local-test` suppressed six test contacts at a second evdev reader and returned input after the trial. The kernel handled the grab, while firmware profile and display were simulated. No HTTP requests occurred during the offline trial. These tests do not establish physical emergency access or safe printer operation.
 
-## Physical work still blocked
+## Physical checks for the current exclusive input driver
 
 Each item requires owner permission and supervised testing. Begin with metadata only. Never conduct a capture trial on a busy, heating, cooling or paused printer. Do not create a dangerous state for verification.
 
 - [ ] Record model, firmware, native lock behavior, cancel and emergency paths, stock client descriptors, touch routing and actual display ownership. Check for additional input sources and client changes.
-- [ ] Establish an independent emergency path with qualified human verification. It must remain immediately accessible without PIN, network, screen, lock process or a functioning OS. SSH, Moonraker, a power switch by itself and a profile flag are inadequate evidence. Stop at diagnosis if absent.
+- [ ] For this driver, verify the existing independent-stop attestation before testing. It must remain immediately accessible without PIN, network, screen, lock process or a functioning OS. SSH, Moonraker, a power switch by itself and a profile flag are inadequate evidence. Stop at diagnosis if absent.
 - [ ] On a cold, idle bench verify overlay visibility, touch calibration, single and multi-contact behavior, clean release, physical UI restoration and absence of unintended taps. Test startup, cancellation, process death and safe recovery with supervision.
 - [ ] Measure input ownership loss and actual UI recovery under representative load. Verify that no stock emergency action is ever intercepted. Record version, timing method and worst case. Restore and verify normal operation after each trial.
 - [ ] Exercise active transitions, disconnected telemetry, errors and repeated remote starts on a simulator or safe dedicated test fixture. Verify visibility of progress, temperatures, warnings and all required controls, and continued remote operation.

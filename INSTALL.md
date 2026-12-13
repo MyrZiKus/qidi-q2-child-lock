@@ -10,7 +10,7 @@
 | ![PIN entry](demo/keypad.png) | ![PIN entry with STOP](demo/stop-keypad.png) |
 | Small lock at top left. No command to stop the printer. | The lower-left button can interrupt a job on the first touch, including during PIN entry. |
 
-The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can press it. There is no confirmation, delay or PIN for this action. The button depends on the panel, guard and printer software. Both variants require an independently verified emergency path. Exclusive capture suppresses stock touchscreen actions. **If a separate emergency path and access to required emergency controls are unverified, use only preview and diagnosis.** See [qualification limits](QUALIFICATION.md).
+The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can press it. There is no confirmation, delay or PIN for this action. The button depends on the panel, guard and printer software. Both variants currently use the same exclusive input driver, which requires an independently verified emergency path. Exclusive capture suppresses stock touchscreen actions. **If a separate emergency path and access to required emergency controls are unverified, use only preview and diagnosis.** See [qualification limits](QUALIFICATION.md).
 
 ## 1. Prepare your computer
 

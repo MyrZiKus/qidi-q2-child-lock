@@ -57,7 +57,7 @@ All of the following must hold together.
 
 An inactivity timeout is only an eligibility threshold. The printer's own idle timer can be much longer. Failed automatic checks retry after five seconds. Never shorten printer safety timers to force a lock.
 
-A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. A suitable independent emergency path must be physically verified, remain accessible and work without the panel, network, OS or this software. The profile records the operator's attestation. Software cannot verify it. No path means no activation. Keep remote jobs and unattended operation out of bench tests. Neither variant sends G-code. The optional software STOP can put Klipper in shutdown.
+A remote start can occur between samples, and the stock emergency control cannot be operated through an exclusive grab. The current exclusive input driver therefore requires physical verification of an emergency path that works without the panel, network, OS or this software. The profile records the operator's attestation. Software cannot verify it. This limits deployment on stock hardware under the [revised product requirement](QUALIFICATION.md#product-requirement-revised-2026-12-13). Keep remote jobs and unattended operation out of bench tests. Neither variant sends G-code. The optional software STOP can put Klipper in shutdown.
 
 ## Optional software STOP
 

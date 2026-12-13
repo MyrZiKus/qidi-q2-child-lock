@@ -2,7 +2,9 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Hardware status · unverified.** One Q2 displayed a temporary overlay and accepted a test PIN with passive touch input. Exclusive capture on this Q2 is unverified. A separate Linux fixture verified exclusive input routing on a virtual device. Continuous operation has only been exercised with simulated devices. It requires verified independent emergency access and preservation of emergency actions. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
+**Product requirement.** [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) targets a stock Q2 without an additional physical emergency button. Existing emergency controls must remain accessible without entering the PIN.
+
+**Current implementation · unqualified.** Two supervised cold-idle trials on one Q2 demonstrated touch capture and release after a temporary PIN. A separate Linux fixture verified exclusive input routing on a virtual device. Continuous operation has only been exercised with simulated devices. The current driver captures the entire touchscreen. Its profile validator still checks for independent emergency access. No stock Q2 has been qualified. A compatible spare display plane may be absent. The example profile cannot lock a screen. Keep the service disabled until the checks below pass.
 
 ## Choose the screen
 
@@ -19,7 +21,7 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 
 ## Safety first
 
-The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. Only consider activation with an independently verified, immediately accessible emergency stop that works without the display, software and network. If that is unavailable, stop after read-only diagnosis.
+The stock touchscreen cannot accept an emergency tap during exclusive capture. Never rely on this software for child safety or emergency stopping. Keep children away from the machine. The current capture driver requires a verified emergency path outside the display, software and network. If that is unavailable, stop after read-only diagnosis.
 
 No tests during printing, movement, heating, cooldown or a paused job. Use a supervised, cold, idle machine, prevent remote starts and keep a second administrative session available for recovery. The default policy and cold trials refuse known active, hot, stale and unknown states. The offline trial cannot check printer state and is restricted to fully qualified continuous profiles. Polling cannot eliminate the race with a remote start. Stop the guard and verify the stock panel before starting any job.
 
@@ -53,7 +55,7 @@ The daemon has a separate continuous policy. It can start and renew a lock durin
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.
 
-**Keep the service disabled on the observed Q2.** An exclusive grab would suppress the stock emergency action. A working emergency route outside the captured input, an independent physical stop, supervised validation and review of all active states are prerequisites. A profile cannot supply physical evidence or fix missing hardware. The example remains unqualified and defaults to cold-idle. The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
+**Keep the service disabled on the observed Q2.** An exclusive grab would suppress the stock emergency action. The current implementation cannot meet the stock-panel requirement. The installed version still checks the independent-stop, emergency-routing and active-state attestations for continuous operation. A profile cannot supply physical evidence or fix missing hardware. The example remains unqualified and defaults to cold-idle. The current overlay covers the entire stock interface. See [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) and the [failure audit, test record and hardware blockers](QUALIFICATION.md).
 
 ## Read-only diagnosis
 
