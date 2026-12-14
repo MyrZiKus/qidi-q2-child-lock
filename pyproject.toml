@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=66.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "qidi-q2-child-lock"
-version = "0.5.0"
+dynamic = ["version"]
 description = "Experimental local touchscreen guard for QIDI Q2"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
@@ -16,6 +16,9 @@ windows = ["paramiko>=4,<6"]
 
 [project.scripts]
 qidi-child-lock = "qidi_child_lock.cli:main"
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

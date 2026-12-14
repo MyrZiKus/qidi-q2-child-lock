@@ -1,0 +1,46 @@
+# Changelog
+
+## 0.5.0 (Unreleased)
+
+**Experimental.** All checks for this version used desktop tools or simulated printer environments. See [compatibility](COMPATIBILITY.md) for the limits of earlier Q2 trials.
+
+### Update and recovery
+
+- Windows setup and the console menu can replace the installed program from a local package and roll back once. Both operations require a stopped, disabled service and leave it off.
+- Setup tracks changes to the managed Python modules and preserves the previous program, profile and configuration format. A failed replacement restores the original profile, including its calibration. After an interruption, use **Roll back** to recover the previous state.
+- A successful update with changed files resets calibration and hardware approvals. A deliberate rollback restores the old calibration, carries over compatible PIN and timeout settings and clears hardware approvals. It consumes the backup.
+
+### Diagnostics and Q2 firmware changes
+
+- Added a diagnostic report for the printer environment, files, service state and backups. Windows setup can save it in Russian or English. The console prints it in English.
+- Diagnostics now distinguish unfinished hardware checks from a damaged installation, recognize supported firmware version suffixes and share the maintenance lock with other operations.
+- Windows setup can save an encrypted `.q2lock` file before disabling Child Lock. Choose a new filename and keep the passphrase separately. After a Q2 firmware change, compare a fresh report with the saved environment. A clean reinstall can reuse the screen choice and delay. Set a new PIN and repeat hardware checks.
+- Setup leaves Q2 firmware changes to the owner. See the [preparation and recovery instructions](INSTALL.md#prepare-for-a-q2-firmware-change).
+
+### Packaging and documentation
+
+- Added a shared [version number](VERSION) and [build instructions](RELEASING.md) for the source ZIP, unsigned Windows x64 executable and SHA-256 checksums.
+- Added a [Russian user guide](README.ru.md) and a [firmware compatibility table](COMPATIBILITY.md).
+
+## Earlier development milestones
+
+These entries describe work recorded in the [qualification log](QUALIFICATION.md#evidence-by-version). The version labels identify development milestones without implying a public release date.
+
+### 0.4.0
+
+- Added Windows setup in Russian and English with offline previews, SSH host verification, a compatibility probe, inactive installation, settings and removal.
+- A blank delay field preserves the existing timeout when changing a PIN. Setup supports standard SSH key files and reports an uncertain outcome if the connection times out.
+
+### 0.3.0
+
+- Added the filename, layer counts, progress, time left, expected local finish and heater readings to the print screen. PIN entry keeps key job information visible.
+- Improved handling of malformed progress values, printer restarts, stale fault messages and brief gaps in telemetry.
+
+### 0.2.0a8
+
+- Restricted overlay STOP to a current printing state. Losing that state cancels an unfinished hold. A resumed job requires a fresh press.
+- Improved startup and STOP feedback. Turning off automatic locking preserves the current lock.
+
+### 0.2.0a7
+
+- Introduced the experimental continuous profile with optional overlay STOP. The recorded supervised trials took place on a stationary Q2. Later versions changed when the button appears.
