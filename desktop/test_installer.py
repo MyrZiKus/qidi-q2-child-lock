@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from string import Formatter
 from unittest.mock import Mock
 
 import diagnostics
@@ -222,7 +223,22 @@ def test_reject_auto_before_any_remote_command(monkeypatch, tmp_path, action):
 
 
 def test_bilingual_action_text():
-    assert all(len(pair) == 2 and all(pair) for pair in TEXT.values())
+    def fields(text):
+        return sorted(
+            (name, spec, conversion)
+            for _, name, spec, conversion in Formatter().parse(text)
+            if name is not None
+        )
+
+    for catalog in (
+        TEXT,
+        installer.setup_q2.TEXT,
+        diagnostics.GUIDANCE,
+        diagnostics.FIELDS,
+        diagnostics.VALUES,
+    ):
+        for key, (ru, en) in catalog.items():
+            assert ru.strip() and en.strip() and fields(ru) == fields(en), key
     for action in installer.ACTIONS:
         assert action in TEXT and action + "_ok" in TEXT
         if action != "diagnose":

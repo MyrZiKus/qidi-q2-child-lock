@@ -359,10 +359,11 @@ def test_manifest_cannot_expand_file_ownership(printer, name):
     assert not (m.APP / ".pending.json").exists()
 
 
-def test_screen_preference_survives_legacy_round_trip(printer):
+@pytest.mark.parametrize("marker", ["", "\n".join(m.LEGACY.split()) + "\n"])
+def test_screen_preference_survives_legacy_round_trip(printer, marker):
     from qidi_child_lock import language
 
-    (m.APP / ".managed").write_text("")
+    (m.APP / ".managed").write_text(marker)
     (m.MODULES / "language.py").unlink()
     before = config.CONFIG.read_bytes()
     assert language.current() == "ru"

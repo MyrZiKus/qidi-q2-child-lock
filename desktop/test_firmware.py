@@ -50,11 +50,12 @@ def test_reject_foreign_data(bad):
         recovery.parse(recovery.PREFIX + json.dumps({**SAVED, **bad}))
 
 
-def test_backup_authenticated_and_exclusive(tmp_path):
+@pytest.mark.parametrize("data", [SAVED, dict(SAVED, language="en")])
+def test_backup_authenticated_and_exclusive(tmp_path, data):
     pytest.importorskip("cryptography")
     path = tmp_path / "backup.q2lock"
-    recovery.save(path, PASSWORD, SAVED)
-    assert recovery.load(path, PASSWORD) == SAVED
+    recovery.save(path, PASSWORD, data)
+    assert recovery.load(path, PASSWORD) == data
     encrypted = path.read_bytes()
     assert PASSWORD.encode() not in encrypted and b"timeout" not in encrypted
     with pytest.raises(FileExistsError):
