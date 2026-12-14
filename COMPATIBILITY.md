@@ -1,6 +1,6 @@
 # QIDI Q2 compatibility
 
-**No Q2 firmware has been qualified for continuous use with [the current version of Child Lock](VERSION).** This build has only been checked offline. Both screen variants capture all touchscreen input, including taps intended for the stock emergency controls. Keep the service disabled on unverified hardware.
+**No Q2 firmware has been qualified for continuous use with [the current version of Child Lock](VERSION).** The final 0.6.1 installer changes were tested offline. Both screen variants capture all touchscreen input, including taps intended for the stock emergency controls. Keep the service disabled on unverified hardware.
 
 ## Physical observations
 
@@ -10,6 +10,7 @@ Each row describes only the device and test recorded in its source. Unknown fiel
 |---|---|---|---|---|---|---|
 | QIDI Q2 | 01.01.02.01 | Unknown | Early build, revision unknown | Unknown | 2026-12-12 to 2026-12-13 | [Initial checks](QUALIFICATION.md#evidence-by-version) recorded passive PIN input, visible output and status samples roughly one second apart. Exclusive capture was outside the test. |
 | QIDI Q2 | Unknown | Unknown | 0.2.0a7, exact installed revision unknown | With STOP | 2026-12-13 | [Supervised trial](QUALIFICATION.md#evidence-by-version) covered cold-idle capture, PIN release, overlay STOP and continuous service startup on a stationary printer. Active printing and reboot persistence remain unverified. |
+| QIDI Q2 | Unknown | Unknown | 0.6.1 development build, exact revision unknown | Unknown | 2026-12-14 | The owner reported successful startup after testing the guided setup. Operation during printing and emergency controls were outside this report. |
 
 The [stock panel investigation](QUALIFICATION.md#cooperative-panel-trial--2026-12-13) found that the Q2 on 01.01.02.01 reads the touch device directly. Immediate access to the stock emergency actions during exclusive capture remains unverified. From 0.2.0a8 onward, the overlay STOP appears only while printing. The earlier cold-idle trial cannot validate this behavior.
 
@@ -26,6 +27,7 @@ Firmware and kernel values below are test inputs. A simulated version change exe
 | Simulated Q2 | 01.01.02.01 | 5.10.160 | 0.5.0 | Diagnostic report | 2026-12-14 | [Diagnostic tests](desktop/test_diagnostics.py) supplied device and system information to the report generator. |
 | Simulated Q2 | 01.01.02.01 → 01.01.03.04 | 5.10.160 | 0.5.0 | With STOP saved in preferences | 2026-12-14 | [Firmware preparation tests](desktop/test_firmware.py) exercised encrypted backup and comparison with a changed firmware value. |
 | Desktop and simulated Q2 | — | — | 0.6.0 | Standard and with STOP | 2026-12-14 | [Bilingual screen tests](tests/test_languages.py) covered both layouts and PIN entry. [Maintenance tests](desktop/test_maintenance.py) covered the language preference across update and rollback. |
+| Windows x64 and simulated Q2 on Linux | — | — | 0.6.1 | Standard and with STOP | 2026-12-14 | [Setup](desktop/test_installer.py), [startup](desktop/test_firmware.py) and [guided checks](desktop/test_qualification.py) cover PIN detection, cold Ready, startup selection and panel prompts. Separate isolated runs exercised fresh installation, upgrades from 0.3.0 through 0.6.0, different and identical 0.6.1 builds, and rollback. |
 
 The [research notes](RESEARCH.md) also mention Q2 firmware 01.01.02.03 in another project's documentation. That observation provides no Child Lock test result.
 
