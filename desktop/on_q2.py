@@ -68,6 +68,8 @@ def require_inactive():
 def save_settings(config, settings):
     dest = config.ROOT
     app = Path("/opt/qidi-child-lock")
+    if (app / ".pending.json").exists() or (app / ".pending.json").is_symlink():
+        raise ValueError("Recovery required")
     if (
         dest.is_symlink()
         or not dest.is_dir()

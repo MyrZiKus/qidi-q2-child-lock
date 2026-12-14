@@ -30,8 +30,8 @@ TEXT = {
     ),
     "rollback_title": ("Возврат к предыдущей версии", "Restore previous version"),
     "rollback_note": (
-        "Откат вернёт файлы программы из копии на Q2. В обоих случаях сохранятся текущие PIN, тайм-аут и вариант экрана. Аппаратные проверки нужно повторить.",
-        "Restore program files from the Q2 backup. Both actions keep your current PIN, delay and screen variant. Repeat hardware checks before activation.",
+        "Откат вернёт программу и прежний профиль. Текущие PIN и тайм-аут сохранятся. После отката копия удаляется. Повторите аппаратные проверки.",
+        "Restore the previous program and profile. Keep the current PIN and delay. Rollback consumes the backup. Repeat hardware checks.",
     ),
     "report": ("Отчёт", "Report"),
     "host": ("IP-адрес или имя принтера", "Printer IP or hostname"),
@@ -107,8 +107,8 @@ TEXT = {
         "Update Child Lock? Current files will replace the previous backup. Keep the PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
     ),
     "rollback_question": (
-        "Восстановить файлы программы из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения и калибровка сбросятся. Служба останется выключенной.",
-        "Restore program files from the Q2 backup? Keep the current PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
+        "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
+        "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. An interrupted operation restores its original state first. The service stays disabled.",
     ),
     "pin_yes": ("PIN будет задан", "Set new PIN"),
     "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),
@@ -198,8 +198,8 @@ TEXT = {
         "Backup missing or invalid. Leave the service off.",
     ),
     "restored": (
-        "Операция не удалась. Исходные файлы восстановлены. Перед запуском повторите аппаратные проверки.",
-        "Operation failed. Original files restored. Repeat hardware checks before activation.",
+        "Операция не удалась. Исходные файлы, профиль и настройки восстановлены. Служба выключена.",
+        "Operation failed. Original files, profile and settings restored. Service disabled.",
     ),
     "recovery": (
         "Замена файлов не завершена. Оставьте службу выключенной. Используйте «Откатить» для восстановления.",

@@ -44,12 +44,13 @@ created_config=1
 if [ "$1" = --install-with-stop ]; then
     install -m 0600 config/profile.stop.example.json "$etc/profile.json"
 fi
-for module in __init__ art cli config display manager owner panel runtime safety status stop touch ui; do
+while IFS= read -r module || [ -n "$module" ]; do
+    case "$module" in ''|[0-9]*|*[!a-zA-Z0-9_]*) exit 1 ;; esac
     install -m 0644 "src/qidi_child_lock/$module.py" "$app/qidi_child_lock/"
-done
+done < config/modules.txt
 install -m 0755 scripts/qidi-child-lock "$cli"
 install -m 0644 service/qidi-child-lock.service "$unit"
-touch "$app/.managed"
+install -m 0600 config/modules.txt "$app/.managed"
 systemctl daemon-reload
 trap - EXIT HUP INT TERM
 echo 'Installed, inactive. Read README before qualification.'

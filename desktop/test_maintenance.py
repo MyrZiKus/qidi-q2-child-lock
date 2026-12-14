@@ -96,28 +96,36 @@ def run(pkg, action="update"):
 def test_update_and_rollback_keep_current_settings(printer):
     old = contents(printer)
     settings = config.CONFIG.read_bytes()
+    profile = config.PROFILE.read_text()
     run(printer)
     assert config.CONFIG.read_bytes() == settings
     assert contents(printer) == {name: (printer / name).read_text() for name in old}
     backup = m.APP / ".previous.json"
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
-    assert m.load_backup(backup, old.keys()) == old
+    saved = m.load_backup(backup)
+    assert saved["files"] == old and saved["profile"] == profile
+    assert json.loads(saved["settings"]) == {"timeout": 900, "auto": True}
     assert config.read(config.CONFIG)["digest"] not in backup.read_text()
     assert config.read(config.PROFILE) == json.loads(
         (printer / "config/profile.stop.example.json").read_text()
     )
     run(printer)
-    assert m.load_backup(backup, old.keys()) == old
+    assert m.load_backup(backup) == saved
     config.write(config.change_pin(dict(config.DEFAULT, timeout=321), "0918"))
     run(printer, "rollback")
     assert contents(printer) == old
     saved = config.read(config.CONFIG)
     assert saved["timeout"] == 321 and config.verify(saved, "0918")
     assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
+    assert config.read(config.PROFILE)["plane"] == 42
+    assert not backup.exists()
     assert on_q2.check_idle.call_count == 5
     probe = call(["/bin/sh", "scripts/install.sh", "--check-update"], cwd=printer, check=True)
     reload = call(["systemctl", "daemon-reload"], check=True)
     assert subprocess.run.call_args_list == [probe, reload, probe, probe, reload]
+    with pytest.raises(ValueError, match=m.BAD_BACKUP):
+        run(printer, "rollback")
+    assert contents(printer) == old
 
 
 def test_standard_without_config(printer):
@@ -138,7 +146,9 @@ def test_refuse_bad_backup(printer, problem):
     elif problem == "hash":
         backup.write_text(backup.read_text().replace("Old", "BAD"))
     elif problem == "extra":
-        backup.write_text(m.snapshot({**before, "../outside": "x"}))
+        record = m.load_backup(backup)
+        record["files"]["../outside"] = "x"
+        backup.write_text(m.snapshot(record))
     elif problem == "public":
         backup.chmod(0o644)
     else:
@@ -240,3 +250,106 @@ def test_restore_failure_requires_recovery(printer):
     subprocess.run.side_effect = None
     run(printer, "rollback")
     assert contents(printer) == original
+
+
+@pytest.mark.parametrize("crash", [False, True])
+@pytest.mark.parametrize("action", ["update", "rollback"])
+def test_profile_and_config_recovered_exactly_after_late_failure(
+    printer, monkeypatch, crash, action
+):
+    if action == "rollback":
+        run(printer)
+        config.CONFIG.write_text(json.dumps({**config.read(config.CONFIG), "future_option": 42}))
+        config.PROFILE.write_text('{"stop_button": false, "firmware":"new-format"}\n')
+    profile = config.PROFILE.read_bytes()
+    settings = config.CONFIG.read_bytes()
+    old = contents(printer)
+    marker = (m.APP / ".managed").read_bytes()
+
+    def fail(cmd, **kwargs):
+        if cmd[0] == "systemctl":
+            assert config.PROFILE.read_bytes() != profile
+            if crash:
+                raise SystemExit()
+            subprocess.run.side_effect = None
+            raise OSError("reload failed")
+
+    subprocess.run.side_effect = fail
+    with pytest.raises(SystemExit if crash else ValueError):
+        run(printer, action)
+    if crash:
+        subprocess.run.side_effect = None
+        run(printer, "rollback")
+    assert contents(printer) == old
+    assert (m.APP / ".managed").read_bytes() == marker
+    assert config.PROFILE.read_bytes() == profile
+    assert config.CONFIG.read_bytes() == settings
+    assert not (m.APP / ".pending.json").exists()
+
+
+def test_rollback_uses_saved_schema_and_live_credentials(printer, monkeypatch):
+    profile = config.read(config.PROFILE)
+    profile["legacy_field"] = 19
+    config.PROFILE.write_text(json.dumps(profile))
+    run(printer)
+    new = config.change_pin(dict(config.DEFAULT, timeout=420), "7654")
+    config.CONFIG.write_text(json.dumps({**new, "future_option": 42}))
+    config.PROFILE.write_text('{"future_field":1}')
+    (printer / "config/profile.stop.example.json").unlink()
+    monkeypatch.setattr(config, "validate", Mock(side_effect=AssertionError))
+    run(printer, "rollback")
+    assert config.read(config.CONFIG) == new
+    restored = config.read(config.PROFILE)
+    assert restored["legacy_field"] == 19 and restored["plane"] == 42 and restored["stop_button"]
+    assert restored["mode"] == "cold-idle" and not restored["allow_continuous_with_panel_stop"]
+    assert not any(v for k, v in restored.items() if k.endswith("_verified"))
+
+
+def change_modules(printer):
+    source = printer / m.PREFIX
+    (source / "panel.py").unlink()
+    (source / "new_feature.py").write_text("# new feature")
+    (printer / "config/modules.txt").write_text(m.package_marker(printer))
+
+
+def test_add_and_remove_modules_and_rollback(printer):
+    old = contents(printer)
+    change_modules(printer)
+    run(printer)
+    assert not (m.MODULES / "panel.py").exists()
+    assert (m.MODULES / "new_feature.py").read_text() == "# new feature"
+    assert (m.APP / ".managed").read_text() == m.package_marker(printer)
+    run(printer, "rollback")
+    assert contents(printer) == old
+    assert not (m.MODULES / "new_feature.py").exists()
+    assert not (m.APP / ".managed").read_bytes()
+
+
+@pytest.mark.parametrize("fail_at", ["new_module", "manifest"])
+def test_power_loss_during_module_change(printer, monkeypatch, fail_at):
+    old = contents(printer)
+    change_modules(printer)
+    original = m.atomic_write
+
+    def interrupt(path, data, mode):
+        if fail_at == "manifest" and path.name == ".managed":
+            raise SystemExit()
+        original(path, data, mode)
+        if fail_at == "new_module" and path.name == "new_feature.py":
+            raise SystemExit()
+
+    monkeypatch.setattr(m, "atomic_write", interrupt)
+    with pytest.raises(SystemExit):
+        run(printer)
+    monkeypatch.setattr(m, "atomic_write", original)
+    run(printer, "rollback")
+    assert contents(printer) == old
+    assert not (m.MODULES / "new_feature.py").exists()
+
+
+@pytest.mark.parametrize("name", ["../other", "a/b", "bad.py", "config", "*", "/tmp/x"])
+def test_manifest_cannot_expand_file_ownership(printer, name):
+    (m.APP / ".managed").write_text("config\n__init__\n" + name + "\n")
+    with pytest.raises(ValueError, match=m.UNKNOWN):
+        run(printer)
+    assert not (m.APP / ".pending.json").exists()

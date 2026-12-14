@@ -188,6 +188,10 @@ def test_settings_preserve_existing_pin_or_change_it_explicitly(monkeypatch, tmp
     assert cfg.read(cfg.CONFIG)["timeout"] == 900
     assert cfg.verify(cfg.read(cfg.CONFIG), "1234")
     assert on_q2.require_inactive.call_count == 3
+    (app / ".pending.json").touch()
+    with pytest.raises(ValueError, match="Recovery required"):
+        on_q2.save_settings(cfg, cfg.DEFAULT)
+    (app / ".pending.json").unlink()
     (app / ".managed").unlink()
     with pytest.raises(ValueError, match="unknown installation"):
         on_q2.save_settings(cfg, cfg.DEFAULT)

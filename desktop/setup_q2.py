@@ -16,8 +16,15 @@ ROOT = (
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
 )
-MODULES = "__init__ art cli config display manager owner panel runtime safety status stop touch ui".split()
+MODULES = (ROOT / "config/modules.txt").read_text(encoding="ascii").splitlines()
+if (
+    len(MODULES) != len(set(MODULES))
+    or not {"config", "__init__"}.issubset(MODULES)
+    or not all(re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]{0,62}", name) for name in MODULES)
+):
+    raise ValueError("Invalid module manifest")
 FILES = (
+    "config/modules.txt",
     "desktop/maintenance.py",
     "scripts/diagnose.sh",
     "scripts/install.sh",
@@ -139,7 +146,7 @@ def main(argv=None):
             print(
                 "Requires inactive, disabled service. Keep current PIN and delay. Reset hardware approvals."
             )
-            print("Update replaces the previous backup. Rollback restores the last saved program.")
+            print("Update replaces the previous backup. Successful rollback consumes it.")
         elif args.action == "install":
             print("Install inactive. STOP preset:", args.with_stop)
         phrase = args.action.upper()
