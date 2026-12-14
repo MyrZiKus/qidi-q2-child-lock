@@ -4,8 +4,10 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
+import diagnostics
 import installer
 from labels import TEXT
 from setup_q2 import ROOT
@@ -246,7 +248,13 @@ class Wizard:
             )
             if self.last:
                 label(r, self.t(self.last), 566, 146, 404, 16, INK, True)
-            label(r, self.t(self.result), 566, 176, 404, 15, color)
+            message = self.t(self.result)
+            if isinstance(self.detail, dict):
+                advice = diagnostics.guidance(self.detail)
+                message = diagnostics.GUIDANCE[advice][self.lang]
+                color = GRAY if advice in ("info", "absent") else "#9a5000"
+                button(r, self.t("save_report"), 810, 137, 160, self.save_report, h=33)
+            label(r, message, 566, 176, 404, 15, color)
             if self.busy:
                 bar = ttk.Progressbar(r, mode="indeterminate")
                 bar.place(x=566, y=260, width=404, height=5)
@@ -263,12 +271,18 @@ class Wizard:
                     bd=0,
                     highlightthickness=0,
                 )
-                box.insert("1.0", self.detail)
+                text = (
+                    "\n".join(diagnostics.rows(self.detail, self.lang))
+                    if isinstance(self.detail, dict)
+                    else self.detail
+                )
+                box.insert("1.0", text)
                 box.configure(state="disabled")
                 scroll = ttk.Scrollbar(r, command=box.yview)
                 box.configure(yscrollcommand=scroll.set)
-                box.place(x=566, y=265, width=388, height=218)
-                scroll.place(x=954, y=265, width=16, height=218)
+                top = 233 if isinstance(self.detail, dict) else 265
+                box.place(x=566, y=top, width=388, height=495 - top)
+                scroll.place(x=954, y=top, width=16, height=495 - top)
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
         note = "reenter" if self.tab == "report" and self.last and not self.busy else "inactive"
         label(r, self.t(note), 566, 521, 404, 14, GRAY)
@@ -297,6 +311,24 @@ class Wizard:
             43,
         )
         button(r, self.t("install"), 698, 554, 272, lambda: self.start("install"), BLUE, WHITE, 43)
+
+    def save_report(self):
+        if not isinstance(self.detail, dict):
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title=self.t("save_report"),
+            initialfile="QidiChildLock-report.txt",
+            defaultextension=".txt",
+            filetypes=[("Text", "*.txt")],
+        )
+        if path:
+            try:
+                Path(path).write_text(
+                    diagnostics.render(self.detail, self.lang) + "\n", encoding="utf-8"
+                )
+            except OSError:
+                messagebox.showwarning(self.t("title"), self.t("save_error"), parent=self.root)
 
     def start(self, action):
         if self.busy:
@@ -348,7 +380,10 @@ class Wizard:
             log = installer.run(self.keys, self.trust, action, *args)
             self.messages.put((action + "_ok", log))
         except installer.Problem as error:
-            self.messages.put((str(error), ""))
+            key = str(error)
+            if action == "diagnose" and key in ("interrupted", "unconfirmed", "remote"):
+                key = "diagnose_unknown"
+            self.messages.put((key, ""))
         except Exception:
             self.messages.put(("remote", ""))
 

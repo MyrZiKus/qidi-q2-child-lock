@@ -13,7 +13,7 @@ Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the l
 | ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
 | The lock icon opens PIN entry. No printer commands. | During printing, hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
 
-**[Windows, macOS and Linux installation guide](INSTALL.md)** · [Update and rollback](INSTALL.md#update-and-rollback) · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
+**[Windows, macOS and Linux installation guide](INSTALL.md)** · [Diagnostic report](INSTALL.md#diagnostic-report) · [Update and rollback](INSTALL.md#update-and-rollback) · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
 
 Both editions run on Q2 Linux. The desktop launchers provide an offline preview, diagnosis, compatibility check, inactive installation and removal. Installing does not lock the printer. **Neither edition is qualified for unattended use.**
 

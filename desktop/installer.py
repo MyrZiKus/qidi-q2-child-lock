@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import diagnostics
 import setup_q2
 
 sys.path.insert(0, str(setup_q2.ROOT / "src"))
@@ -187,6 +188,11 @@ def exchange(channel, action, variant, settings, sudo_password):
         raise Problem("unconfirmed")
     if status != 0:
         raise Problem(failure(log))
+    if action == "diagnose":
+        try:
+            return diagnostics.parse(log)
+        except (ValueError, RecursionError):
+            raise Problem("invalid_report") from None
     if (
         action in ("update", "rollback")
         and "Already up to date. No files changed." in log.splitlines()
@@ -252,6 +258,8 @@ def run(keys, confirm, action, host, user, port, password, sudo, variant, settin
                     raise Problem("unconfirmed") from None
                 finally:
                     timer.cancel()
+            if action == "diagnose":
+                return report
             return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"
         except paramiko.BadHostKeyException:
             raise Problem("changed") from None

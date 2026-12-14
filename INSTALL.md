@@ -61,7 +61,7 @@ Remote actions require SSH and sudo on the Q2. OpenSSH may prompt twice for logi
 
 | Menu | Action |
 |---|---|
-| 2 · Diagnose | Read metadata without opening the touchscreen or display. No installed files or service changes. |
+| 2 · Diagnose | Print the diagnostic report without opening the touchscreen or display. No installed files or service changes. |
 | 3 · Check | On a supervised cold, idle Q2, query input capabilities and DRM access. The cursor fallback uses TEST_ONLY. No touch capture or visible image. |
 | 4 · Install | Choose the variant. Repeat the checks, copy the files and verify their contents and disabled service state. |
 | 5 · Remove | Delete the managed installation, PIN verifier, profile and local backups. |
@@ -99,6 +99,18 @@ Hold one finger inside the button until the ring fills. Releasing early, leaving
 - **Отправляем…** (sending) means one local request is pending. Repeated taps during that request do not create more requests.
 - **Запрос принят** (accepted) means Moonraker replied successfully. Verify the physical machine independently.
 - **Нет ответа** (no acknowledgement) means the result is unknown. A delayed request may still take effect. Use independent emergency controls when needed. The guard never retries automatically.
+
+## Diagnostic report
+
+Select **Printer details** on Windows. The **Report** tab shows the result in Russian or English. Changing the language redraws the same result without reconnecting. Use **Save report** to write just the report to a UTF-8 text file. The console command `diagnose` prints the English report. SSH prompts and terminal banners may contain identifying information, so share only the report itself.
+
+After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mismatch requires fresh hardware checks. An unchanged version cannot rule out driver or client changes. Unknown or unsupported version formats are hidden. The report shows only numeric version fields and predefined status labels. It omits network addresses, usernames, SSH fingerprints, credentials, PIN data, job names and raw device strings.
+
+- **Program files** compares the installation with this package. Differences can indicate another version. An incomplete layout requires inspection before making changes.
+- **Program backup** and **Pending replacement** describe the private copies on the printer. Validation checks the file list and checksum. Rollback still requires a supported layout, an inactive and disabled guard, cold idle and a successful probe.
+- **Lock service** and **Startup** show separate systemd properties. An active unit cannot confirm a locked touchscreen. Moonraker and Klipper entries show service state only. The report never queries print data or triggers a hardware probe.
+
+Use the installer for the shareable report. The standalone `scripts/diagnose.sh` remains a separate low-level tool whose raw output can include local paths.
 
 ## Update and rollback
 

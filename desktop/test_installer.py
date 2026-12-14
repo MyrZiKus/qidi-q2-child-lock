@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from unittest.mock import Mock
 
+import diagnostics
 import installer
 import on_q2
 import pytest
@@ -78,6 +79,11 @@ def channel(monkeypatch):
     return ch
 
 
+REPORT = dict.fromkeys(diagnostics.FIELDS, "unknown")
+REPORT["firmware"] = "01.01.02.01"
+REPORT_LINE = (diagnostics.PREFIX + json.dumps(REPORT) + "\n").encode()
+
+
 @pytest.mark.parametrize("action", installer.ACTIONS)
 def test_stream_only_after_sudo_and_ready(channel, action):
     cfg = installer.settings_for(action, "90", "0061", "0061")
@@ -86,11 +92,11 @@ def test_stream_only_after_sudo_and_ready(channel, action):
         b"DO-abc",
         b"Q2-RE",
         b"ADY\n",
-        b"private banner\nTouch /dev/input/event1\nQ2-DONE\n",
+        b"private banner\nTouch /dev/input/event1\n" + REPORT_LINE + b"Q2-DONE\n",
         b"",
     ]
     text = installer.exchange(channel, action, "standard", cfg, "test-password")
-    assert text == "Touch /dev/input/event1"
+    assert text == (REPORT if action == "diagnose" else "Touch /dev/input/event1")
     command = shlex.split(channel.exec_command.call_args.args[0])
     assert command[-3:] == [action, "standard", "stream"]
     assert "test-password" not in repr(command)
@@ -104,6 +110,12 @@ def test_stream_only_after_sudo_and_ready(channel, action):
     assert hashlib.sha256(blob).hexdigest() == command[-4]
     assert set(json.loads(blob)) == set(installer.setup_q2.FILES)
     channel.shutdown_write.assert_called_once()
+
+
+def test_missing_diagnostic_report_never_falls_back_to_raw_output(channel):
+    channel.recv.side_effect = [b"Q2-READY\n", b"Python 192.168.10.1\nQ2-DONE\n", b""]
+    with pytest.raises(installer.Problem, match="invalid_report"):
+        installer.exchange(channel, "diagnose", "standard", None, "")
 
 
 def test_no_password_prompt_and_failed_script(channel):
@@ -275,7 +287,7 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
                 channel.sendall(b"Q2-READY\n")
                 assert stream.readline() == b"null\n"
                 assert hashlib.sha256(stream.read()).hexdigest() == fixture.command[-4]
-            channel.sendall(b"qd-q2-system 1.0\nQ2-DONE\n")
+            channel.sendall(b"private fixture\n" + REPORT_LINE + b"Q2-DONE\n")
             channel.send_exit_status(0)
             channel.shutdown_write()
         except Exception as error:
@@ -303,7 +315,7 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
             None,
         )
         assert events == ["verify", "login"]
-        assert "qd-q2-system 1.0" in report and "fixture" not in report
+        assert report == REPORT
     finally:
         server.close()
         client_socket.close()
@@ -312,7 +324,7 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
-def test_windows_dialogs_and_worker(monkeypatch):
+def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
     import windows_setup as gui
 
     root = gui.tk.Tk()
@@ -346,5 +358,22 @@ def test_windows_dialogs_and_worker(monkeypatch):
         assert wizard.result == "install_ok" and wizard.detail == "local mock"
         assert run.call_count == 1 and run.call_args.args[-2] == "stop"
         assert not any(wizard.fields[k].get() for k in ("pin", "repeat", "password", "sudo"))
+        path = tmp_path / "report.txt"
+        dialog = Mock(return_value=str(path))
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", dialog)
+        wizard.save_report()
+        dialog.assert_not_called()
+        for lang in (0, 1):
+            wizard.choose(
+                tab="report", lang=lang, last="diagnose", result="diagnose_ok", detail=REPORT
+            )
+            wizard.save_report()
+            assert path.read_text(encoding="utf-8") == diagnostics.render(REPORT, lang) + "\n"
+        dialog.return_value = ""
+        wizard.save_report()
+        run.side_effect = installer.Problem("unconfirmed")
+        wizard.worker("diagnose")
+        wizard.poll()
+        assert wizard.result == "diagnose_unknown" and not wizard.detail
     finally:
         root.destroy()

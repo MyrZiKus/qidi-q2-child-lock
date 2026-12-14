@@ -44,6 +44,19 @@ TEXT = {
         "Leave the SSH password blank to use an SSH agent or default keys in ~/.ssh. Passwords are never saved.",
     ),
     "diagnose": ("Сведения о принтере", "Printer details"),
+    "save_report": ("Сохранить отчёт", "Save report"),
+    "diagnose_unknown": (
+        "Нет ответа по SSH. Состояние принтера неизвестно. Проверьте адрес и сеть.",
+        "No SSH response. Printer state unknown. Check the address and network.",
+    ),
+    "save_error": (
+        "Не удалось сохранить отчёт. Проверьте права на папку.",
+        "Could not save report. Check folder permissions.",
+    ),
+    "invalid_report": (
+        "Получен неполный или некорректный отчёт. Состояние принтера неизвестно.",
+        "Report incomplete or invalid. Printer state unknown.",
+    ),
     "check": ("Проверить совместимость", "Check compatibility"),
     "install": ("Установить", "Install"),
     "settings": ("Применить к установленной версии", "Apply to existing installation"),

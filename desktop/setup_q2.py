@@ -25,6 +25,8 @@ if (
     raise ValueError("Invalid module manifest")
 FILES = (
     "config/modules.txt",
+    "desktop/diagnostics.py",
+    "desktop/inspection.py",
     "desktop/maintenance.py",
     "scripts/diagnose.sh",
     "scripts/install.sh",
@@ -91,7 +93,7 @@ def deploy(host, user, port, action, with_stop=False):
     command = shlex.join(["/usr/bin/python3", "-IB", "-c", runner, digest, action, variant])
     upload = f"umask 077; set -C; cat > {path}"
     run = f"trap 'rm -f -- {path}' EXIT; sudo -- {command} < {path}"
-    print(f"{action} on {target}. OpenSSH may prompt twice. sudo may also prompt.", flush=True)
+    print(f"{action}. OpenSSH may prompt twice. sudo may also prompt.", flush=True)
     subprocess.run([*options, "-T", target, upload], input=payload, check=True)
     subprocess.run([*options, "-t", target, run], check=True)
 
@@ -116,7 +118,7 @@ def main(argv=None):
     interactive = args.action is None
     if interactive:
         print(
-            "1  Offline preview\n2  Read printer metadata\n3  Check display and touch capabilities\n4  Install inactive\n5  Remove including PIN and backups\n6  Update inactive installation\n7  Roll back to previous files"
+            "1  Offline preview\n2  Diagnostic report\n3  Check display and touch capabilities\n4  Install inactive\n5  Remove including PIN and backups\n6  Update inactive installation\n7  Roll back to previous files"
         )
         answer = input("Select [1]: ").strip() or "1"
         if answer not in {str(i) for i in range(1, len(ACTIONS) + 1)}:
