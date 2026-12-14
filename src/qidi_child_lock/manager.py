@@ -35,6 +35,7 @@ class Manager:
         self.stop = stop
         self.stop_state = None
         self.stop_wait_clear = False
+        self.stop_queue_drained = False
         self.hold = ui.StopHold()
         self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
         self.view = None
@@ -60,6 +61,7 @@ class Manager:
             self.events.clear()
             self.stop_state = None
             self.stop_wait_clear = False
+            self.stop_queue_drained = False
             self.hold.cancel()
             self.checking = None
             self.keypad_until = None
@@ -218,9 +220,13 @@ class Manager:
             raise
 
     def stop_report(self):
-        if self.stop_wait_clear:
-            return
         frames = self.touch.frames
+        if self.stop_wait_clear:
+            # Only trust a complete release after the pre-paint backlog.
+            # The next report in this very read may be a fresh press.
+            if self.stop_queue_drained and not frames.live and not frames.button:
+                self.stop_wait_clear = False
+            return
         if frames.invalid or len(frames.live) != 1 or not frames.button:
             self.hold.cancel()
             return
@@ -234,15 +240,24 @@ class Manager:
     def poll_stop(self, previous):
         # A press may have begun before the first printing frame was painted.
         # Keep parsing PIN input, but require a clean boundary for STOP.
-        if self.stop_wait_clear and self.touch.clear() and not self.touch.pending():
-            self.stop_wait_clear = False
+        if self.stop_wait_clear:
+            clear = self.touch.clear()
+            if not self.touch.pending():
+                self.stop_queue_drained = True
+                if clear:
+                    self.stop_wait_clear = False
         # A stationary Goodix contact can be silent. Consume all available
         # reports (including releases) before considering the deadline.
         if self.hold.started is not None and not self.touch.frames.partial:
             if not self.touch.pending():
                 self.check_age()
                 if self.hold.advance(self.clock()):
-                    self.stop.press()
+                    # The input RPC may have crossed the telemetry deadline.
+                    current = self.feed.current()
+                    if not ui.is_printing(current):
+                        self.set_view(current)
+                        return
+                    self.stop.press(self.feed.current)
                     self.checking = self.keypad_until = None
                     self.pin, self.wrong = "", False
                     self.events.clear()
@@ -250,6 +265,17 @@ class Manager:
         if state != self.stop_state or previous != self.hold.progress:
             self.stop_state = state
             self.paint()
+
+    def set_view(self, current):
+        if not ui.is_printing(current):
+            self.hold.cancel()
+            self.stop_state = None
+        elif self.stop and not self.testing and self.stop_state is None:
+            self.stop_state = self.stop.poll()
+            self.stop_wait_clear = True
+            self.stop_queue_drained = False
+        self.view = current
+        self.paint()
 
     def _step(self):
         now = self.clock()
@@ -290,14 +316,7 @@ class Manager:
         if self.visible and self.state in ("locked", "draining") and self.feed is not None:
             current = self.feed.current()
             if current != self.view:
-                if not ui.is_printing(current):
-                    self.hold.cancel()
-                    self.stop_state = None
-                elif self.stop and not self.testing and self.stop_state is None:
-                    self.stop_state = self.stop.poll()
-                    self.stop_wait_clear = True
-                self.view = current
-                self.paint()
+                self.set_view(current)
             elif (
                 current is ui.Notice.STARTING
                 and self.state == "locked"

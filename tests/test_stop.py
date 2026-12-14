@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from qidi_child_lock import config, safety, stop, ui
+from qidi_child_lock import config, safety, status, stop, ui
 
 ROOT = Path(__file__).parents[1]
 SYNC = (0, 0, 0)
@@ -255,6 +255,67 @@ def test_stop_requires_a_new_press_after_becoming_visible(armed, clock, cut):
     m.stop.send.assert_called_once_with()
 
 
+@pytest.mark.parametrize("queued", [False, True])
+def test_release_and_repress_in_one_read_after_resume(armed, clock, queued):
+    m = armed
+    frames = m.touch.frames
+    m.touch.clear.side_effect = lambda: not (frames.live or frames.partial or frames.button)
+    m.feed.current.return_value = ui.JobView("PAUSED", 60, 210, 60, 30)
+    step(m, press(300, 110))
+    m.feed.current.return_value = PRINTING
+    m.touch.pending.return_value = queued
+    step(m)
+    m.touch.pending.return_value = False
+    down = press()
+    down[0] = (3, 57, 2)
+    step(m, UP + down)
+    wait(m, clock, 1.99)
+    m.stop.send.assert_not_called()
+    wait(m, clock, 0.26)
+    if queued:
+        # Both reports could predate the first visible frame.
+        assert m.stop.worker is None
+        step(m, UP + press())
+        wait(m, clock, 2.25)
+    assert m.stop.worker is not None
+    m.stop.worker.join(1)
+    m.stop.send.assert_called_once_with()
+
+
+@pytest.mark.parametrize("expire", [True, False])
+def test_recheck_at_dispatch_after_input_rpc(armed, clock, expire):
+    m = armed
+    m.feed = status.Feed(clock=clock)
+    m.feed.latest = (clock() - 1.98, PRINTING)
+    m.key("PIN")
+    m.key("6")
+    step(m, press())
+    wait(m, clock, 1.98)
+
+    def pending():
+        clock.return_value += 0.05
+        if not expire:
+            m.feed.latest = (clock(), ui.JobView("PAUSED", 99, 215, 60, 30))
+        return False
+
+    m.touch.pending.side_effect = pending
+    step(m)
+    assert m.stop.worker is None
+    assert m.stop_state is None and not m.hold.progress
+    assert m.pin == "6" and m.view == m.feed.current()
+    assert not ui.is_printing(m.view)
+
+
+def test_worker_rechecks_printing_after_scheduling(armed, clock, monkeypatch):
+    step(armed, press())
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", lambda self: None)
+        wait(armed, clock, 2)
+    armed.feed.current.return_value = ui.Notice.UNAVAILABLE
+    armed.stop.worker.run()
+    armed.stop.send.assert_not_called()
+
+
 def test_stop_feedback_and_lift_prompt_are_both_visible():
     def region(frame, top, bottom):
         return frame[top * ui.W * 4 : bottom * ui.W * 4]
@@ -335,11 +396,11 @@ def test_worker_timeout_never_retries(clock):
 
     send = Mock(side_effect=slow)
     button = stop.StopButton(send, clock)
-    button.press()
+    button.press(lambda: PRINTING)
     assert started.wait(1)
     clock.return_value += 2.1
     assert button.poll() is ui.StopState.FAILED
-    button.press()
+    button.press(lambda: PRINTING)
     release.set()
     button.worker.join(1)
     assert button.poll() is ui.StopState.FAILED
