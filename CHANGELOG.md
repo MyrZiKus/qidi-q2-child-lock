@@ -1,13 +1,14 @@
 # Changelog
 
-## 0.6.0 (Unreleased)
+## 0.6.0 (Experimental)
 
 - Added Russian and English Q2 screens, including startup, print estimates, PIN entry and STOP feedback. Filenames and printer messages retain their original language.
 - Choose the screen language independently of Windows setup, the console or the offline demo. Menu option 8 changes only the language on an inactive installation.
-- The diagnostic report identifies Russian-only installations and flags invalid language settings. The screen defaults to Russian. The preference survives program rollback without changing the PIN or profile schema.
+- Diagnostics recommends setting the screen language again when the preference is invalid. The screen defaults to Russian.
+- Rollback to 0.5.0 removes the language preference so the older uninstaller can fully remove Child Lock. Select English again after upgrading. Rollback between versions with language support preserves the preference.
 - Encrypted backups can carry the English preference. Use 0.6.0 or later to open those backups. Older backups default to Russian.
 
-## 0.5.0 (Unreleased)
+## 0.5.0 (Development milestone)
 
 **Experimental.** All checks for this version used desktop tools or simulated printer environments. See [compatibility](COMPATIBILITY.md) for the limits of earlier Q2 trials.
 

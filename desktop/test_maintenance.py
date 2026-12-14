@@ -360,7 +360,7 @@ def test_manifest_cannot_expand_file_ownership(printer, name):
 
 
 @pytest.mark.parametrize("marker", ["", "\n".join(m.LEGACY.split()) + "\n"])
-def test_screen_preference_survives_legacy_round_trip(printer, marker):
+def test_legacy_rollback_leaves_no_unknown_files_for_old_uninstaller(printer, marker):
     from qidi_child_lock import language
 
     (m.APP / ".managed").write_text(marker)
@@ -378,12 +378,68 @@ def test_screen_preference_survives_legacy_round_trip(printer, marker):
     assert config.CONFIG.read_bytes() == before and config.PROFILE.read_bytes() == old_profile
     run(printer, "rollback")
     assert not (m.MODULES / "language.py").exists()
+    assert set(config.ROOT.iterdir()) == {config.PROFILE, config.CONFIG}
     assert config.CONFIG.read_bytes() == before
     assert config.read(config.PROFILE)["stop_button"]
     run(printer)
+    assert language.current() == "ru"
+    on_q2.execute("language", "stop", printer, screen="en")
+    assert language.current() == "en" and config.CONFIG.read_bytes() == before
+
+
+def test_rollback_between_language_aware_versions_preserves_latest_choice(printer):
+    from qidi_child_lock import language
+
+    run(printer)
+    on_q2.execute("language", "standard", printer, screen="en")
+    run(printer, "rollback")
     assert language.current() == "en"
-    on_q2.execute("language", "stop", printer, screen="ru")
-    assert language.current() == "ru" and config.CONFIG.read_bytes() == before
+
+
+@pytest.mark.parametrize("crash", [True, False])
+@pytest.mark.parametrize("data", [b'{"language": "en"}\n', b"bad\xff"])
+def test_rollback_restores_preference_on_late_failure(printer, monkeypatch, crash, data):
+    from qidi_child_lock import language
+
+    (m.APP / ".managed").write_text("")
+    (m.MODULES / "language.py").unlink()
+    run(printer)
+    m.atomic_write(language.path(), data, 0o600)
+    original = m.sync_dir
+
+    def interrupt(folder):
+        if folder == config.ROOT and not language.path().exists():
+            monkeypatch.setattr(m, "sync_dir", original)
+            if crash:
+                raise SystemExit()
+            raise OSError("fsync failed")
+        original(folder)
+
+    monkeypatch.setattr(m, "sync_dir", interrupt)
+    with pytest.raises(SystemExit if crash else ValueError):
+        run(printer, "rollback")
+    if crash:
+        assert not language.path().exists()
+        run(printer, "rollback")
+    assert language.path().read_bytes() == data
+    assert (m.MODULES / "language.py").is_file()
+    assert not (m.APP / ".pending.json").exists()
+    assert (m.APP / ".previous.json").is_file()
+
+
+def test_legacy_rollback_refuses_language_symlink_before_writes(printer):
+    from qidi_child_lock import language
+
+    (m.APP / ".managed").write_text("")
+    (m.MODULES / "language.py").unlink()
+    run(printer)
+    language.path().symlink_to(config.CONFIG)
+    before = contents(printer), config.CONFIG.read_bytes()
+    with pytest.raises(ValueError, match=m.UNKNOWN):
+        run(printer, "rollback")
+    assert language.path().is_symlink()
+    assert (contents(printer), config.CONFIG.read_bytes()) == before
+    assert not (m.APP / ".pending.json").exists()
 
 
 @pytest.mark.parametrize(

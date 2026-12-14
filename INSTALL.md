@@ -27,7 +27,7 @@ The standalone `QidiChildLock-<version>-Windows.exe` includes Python, Tk and the
 
 To change just the screen language, select **Set language on Q2**. Use a supervised cold, idle printer with remote starts prevented, the service stopped and automatic startup disabled. Confirm the hostname and language. This preserves the PIN, timeout, auto-lock setting, calibration and STOP variant. The service stays off. The selected language takes effect on the next start. **Apply to existing installation** only changes PIN and delay.
 
-Older versions use Russian. Update Child Lock before changing the language. A rollback to a Russian-only version keeps the preference for a later upgrade. An invalid language preference falls back to Russian and is flagged in **Printer details**.
+Older versions use Russian. Update Child Lock before changing the language. Use setup 0.6.0 for rollback to 0.5.0. Rolling back to a Russian-only version removes the preference so its uninstaller can clean up the installation. Select English again after upgrading. Rollback between versions that support language selection keeps the preference. An invalid language preference falls back to Russian and is flagged in **Printer details**.
 
 Leave the delay empty to keep the current value when changing only the PIN. A fresh installation defaults to 60 seconds. Leave both PIN fields empty to change only the delay.
 

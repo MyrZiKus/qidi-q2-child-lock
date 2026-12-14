@@ -215,8 +215,8 @@ TEXT = {
         "Update Child Lock? Current files will replace the previous backup. Keep the PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
     ),
     "rollback_question": (
-        "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
-        "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. An interrupted operation restores its original state first. The service stays disabled.",
+        "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
+        "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. Restoring a Russian-only version clears the language preference. An interrupted operation restores its original state first. The service stays disabled.",
     ),
     "pin_yes": ("PIN будет задан", "Set new PIN"),
     "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),

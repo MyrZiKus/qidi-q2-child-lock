@@ -10,7 +10,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from qidi_child_lock import config
+from qidi_child_lock import config, language
 
 APP = Path("/opt/qidi-child-lock")
 MODULES = APP / "qidi_child_lock"
@@ -24,6 +24,7 @@ MAX_SIZE = 1024 * 1024
 # of extra Python files from their presence on disk.
 LEGACY = "__init__ art cli config display manager owner panel runtime safety status stop touch ui"
 PREFIX = "src/qidi_child_lock/"
+LANGUAGE_MODULE = PREFIX + "language.py"
 
 
 def trusted(path, directory=False, private=False):
@@ -56,7 +57,7 @@ def atomic_write(path, data, mode):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
         temp = Path(handle.name)
         try:
-            handle.write(data.encode("utf-8"))
+            handle.write(data if isinstance(data, bytes) else data.encode("utf-8"))
             handle.flush()
             os.fchmod(handle.fileno(), mode)
             os.fsync(handle.fileno())
@@ -202,13 +203,14 @@ def load_backup(path):
         record = json.loads(data)["state"]
         if (
             not isinstance(record, dict)
-            or record.keys() != {"action", "files", "marker", "target", "profile", "settings"}
+            or record.keys() - {"language_hex"}
+            != {"action", "files", "marker", "target", "profile", "settings"}
             or record["action"] not in ("update", "rollback")
             or (path.name == ".previous.json" and record["action"] != "update")
             or snapshot(record) != data
         ):
             raise ValueError()
-        paths_for(record["target"])
+        target = paths_for(record["target"])
         files = record["files"]
         if (
             not isinstance(files, dict)
@@ -224,6 +226,15 @@ def load_backup(path):
                 or not isinstance(json.loads(raw), dict)
             ):
                 raise ValueError()
+        if "language_hex" in record and (
+            path.name != ".pending.json"
+            or record["action"] != "rollback"
+            or LANGUAGE_MODULE not in files
+            or LANGUAGE_MODULE in target
+            or not isinstance(record["language_hex"], str)
+            or not re.fullmatch(r"(?:[a-f0-9]{2}){0,4096}", record["language_hex"])
+        ):
+            raise ValueError()
         return record
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         raise ValueError(BAD_BACKUP) from None
@@ -278,6 +289,16 @@ def apply(root, record, other, require_inactive):
     if record.get("action") != "update":
         set_private(config.CONFIG, record["settings"])
     set_private(config.PROFILE, record["profile"])
+    if "language_hex" in record:
+        # A failed or interrupted downgrade must restore even a malformed preference.
+        path = language.path()
+        if path.exists() or path.is_symlink():
+            trusted(path, private=True)
+        raw = bytes.fromhex(record["language_hex"])
+        if not path.exists() or path.read_bytes() != raw:
+            atomic_write(path, raw, 0o600)
+        if path.read_bytes() != raw:
+            raise ValueError("Language recovery failed")
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     require_inactive()
 
@@ -358,6 +379,20 @@ def replace(root, action, check_idle, require_inactive):
             profile=profile,
             settings=archived,
         )
+        # A Russian-only uninstaller cannot remove language.json. Keep its exact
+        # bytes only in the pending rollback journal until the downgrade commits.
+        if (
+            action == "rollback"
+            and LANGUAGE_MODULE in current
+            and LANGUAGE_MODULE not in target["files"]
+        ):
+            path = language.path()
+            if path.exists() or path.is_symlink():
+                trusted(path, private=True)
+                raw = path.read_bytes()
+                if len(raw) > 4096:
+                    raise ValueError(UNKNOWN)
+                journal["language_hex"] = raw.hex()
 
     subprocess.run(["/bin/sh", "scripts/install.sh", "--check-update"], cwd=root, check=True)
     if not recovering and target["files"] == current:
@@ -372,6 +407,9 @@ def replace(root, action, check_idle, require_inactive):
         if action == "update":
             os.replace(pending, previous)
         else:
+            if not recovering and "language_hex" in journal:
+                language.path().unlink()
+                sync_dir(config.ROOT)
             pending.unlink()
     except Exception:
         if recovering:

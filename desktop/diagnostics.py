@@ -71,6 +71,10 @@ VERSIONS = {
     "python": r"3\.[0-9]{1,2}\.[0-9]{1,3}",
 }
 GUIDANCE = {
+    "language": (
+        "Настройка языка повреждена. Экран на русском. Выберите язык заново в установщике.",
+        "Invalid language setting. The screen uses Russian. Set the screen language again in setup.",
+    ),
     "qualifying": (
         "Завершите аппаратные проверки перед включением локера.",
         "Complete the hardware checks before enabling Child Lock.",
@@ -169,6 +173,8 @@ def guidance(report):
         return "absent"
     if report["profile"] == "qualifying":
         return "qualifying"
+    if report["language"] == "fallback":
+        return "language"
     if any(v == "unknown" for k, v in report.items() if k != "expected"):
         return "unknown"
     return "info"

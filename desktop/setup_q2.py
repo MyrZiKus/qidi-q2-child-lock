@@ -145,6 +145,10 @@ TEXT = {
         "Keep current PIN and delay. Reset hardware approvals. "
         "Update replaces the previous backup. Successful rollback consumes it.",
     ),
+    "rollback_language": (
+        "При откате на версию без выбора языка настройка языка сбросится.",
+        "Rolling back to a Russian-only version clears the language preference.",
+    ),
     "install_standard": (
         "Установка без запуска. Обычный экран без «Стоп».",
         "Install inactive with the standard screen without STOP.",
@@ -329,6 +333,8 @@ def run(args, language, interactive):
             print(label("inactive"))
         if args.action in ("update", "rollback"):
             print(label("replace_warning"))
+        if args.action == "rollback":
+            print(label("rollback_language"))
         if args.action == "install":
             print(label("install_stop" if args.with_stop else "install_standard"))
         if args.action in ("install", "language"):
