@@ -112,6 +112,23 @@ After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mi
 
 Use the installer for the shareable report. The standalone `scripts/diagnose.sh` remains a separate low-level tool whose raw output can include local paths.
 
+## Prepare for a Q2 firmware change
+
+The Windows wizard offers an optional preparation step for a managed installation. It never downloads, installs or rolls back Q2 firmware. The ordinary **Update** and **Roll back** buttons replace Child Lock files only.
+
+1. Keep a trusted offline copy of the installer. Supervise a cold, idle printer and prevent remote starts. Enter connection details and open **Versions → Q2 firmware**. Review the current installation in **Printer details**. An active service alone cannot establish that the panel is locked.
+2. Select **Back up and disable Child Lock** only when ready to leave the screen unlocked. Confirm the printer and action. Select a new `.q2lock` file on your computer and enter a separate passphrase of at least 12 characters twice. Keep the passphrase separately. Existing files are never overwritten.
+3. Setup verifies that the encrypted file can be read back before requesting any service changes over the same SSH connection. The Q2 checks the saved preferences and environment again, checks for cold idle, stops and disables Child Lock, resets any existing profile to an unverified preset and checks that the stock client is running. It leaves the installed PIN and delay untouched.
+4. Verify the stock panel image and touch response in person. If access or completion is uncertain, stop here and inspect the printer. An interrupted operation could leave the guard disabled. Keep supervising the printer.
+
+The encrypted file uses scrypt and AES-256-GCM on the computer. It includes the delay, screen choice, previous auto-lock preference and a limited environment summary. It excludes the PIN, verifier, SSH identity, credentials, calibration and hardware approvals. The passphrase stays on the computer. This is separate from the diagnostic text report and from the program backup stored on the Q2.
+
+### After the printer restarts
+
+Run **Printer details** again. Choose **Compare backup** in the report to compare firmware, numeric kernel and Python versions, architecture, Goodix detection and display geometry. The comparison uses the report currently displayed. Choose the correct printer's file because the backup has no device identifier. Matching entries cannot establish that drivers, the stock client or emergency access are unchanged.
+
+If the installation survived, inspect its settings and leave it disabled until the [hardware checklist](README.md#physical-qualification-checklist) is complete. Investigate partial installations before making changes. For a clean reinstall, **Versions → Q2 firmware → Load preferences** fills the delay and screen choice locally. Supply a new PIN, check compatibility and confirm installation separately. The saved auto-lock preference is informational. Activation and auto-lock require separate deliberate steps.
+
 ## Update and rollback
 
 Use **Versions** in Windows setup or choose **6** or **7** in the console. Both operations require a supervised, cold, idle Q2 with remote starts prevented. The managed service must already be stopped and disabled. Check that the stock panel is usable. Both actions repeat the hardware probe and leave the service off. The installer tracks managed Python modules in `.managed` and supports additions and removals. An empty marker denotes the original module list. Unrecognized Python files block replacement.

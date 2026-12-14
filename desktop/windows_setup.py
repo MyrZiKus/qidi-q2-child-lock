@@ -5,10 +5,11 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import diagnostics
 import installer
+import recovery
 from labels import TEXT
 from setup_q2 import ROOT
 
@@ -32,6 +33,7 @@ class Wizard:
         self.lang = 0
         self.tab = "connect"
         self.variant = "standard"
+        self.from_copy = False
         self.keypad = False
         self.keys = installer.SessionKeys()
         self.fields = {
@@ -210,7 +212,7 @@ class Wizard:
                 BLUE if self.tab == key else GRAY,
                 39,
             )
-            if self.tab == key:
+            if self.tab == key or (self.tab == "firmware" and key == "versions"):
                 tk.Frame(r, bg=BLUE).place(x=x, y=123, width=width, height=3)
             x += width
         if self.tab == "connect":
@@ -237,6 +239,15 @@ class Wizard:
             label(r, self.t("rollback_title"), 566, 335, 404, 17, INK, True)
             label(r, self.t("rollback_note"), 566, 367, 404, 14, GRAY)
             button(r, self.t("rollback"), 566, 445, 404, lambda: self.start("rollback"))
+        elif self.tab == "firmware":
+            label(r, self.t("before_fw"), 566, 147, 404, 17, INK, True)
+            label(r, self.t("before_note"), 566, 179, 404, 14, GRAY)
+            button(r, self.t("prepare"), 566, 250, 404, lambda: self.start("prepare"), BLUE, WHITE)
+            tk.Frame(r, bg="#d4e0ea").place(x=566, y=313, width=404, height=1)
+            label(r, self.t("after_fw"), 566, 335, 404, 17, INK, True)
+            label(r, self.t("after_note"), 566, 367, 404, 14, GRAY)
+            button(r, self.t("diagnose"), 566, 445, 194, lambda: self.start("diagnose"))
+            button(r, self.t("load_copy"), 768, 445, 202, self.load_copy)
         else:
             ok = self.result.endswith("_ok")
             color = (
@@ -285,8 +296,25 @@ class Wizard:
                 scroll.place(x=954, y=top, width=16, height=495 - top)
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
         note = "reenter" if self.tab == "report" and self.last and not self.busy else "inactive"
-        label(r, self.t(note), 566, 521, 404, 14, GRAY)
-        if self.tab in ("report", "versions"):
+        label(r, self.t("fw_notice" if self.tab == "firmware" else note), 566, 521, 404, 14, GRAY)
+        if self.tab == "versions" or (self.tab == "report" and isinstance(self.detail, dict)):
+            button(r, self.t("connect"), 566, 554, 170, lambda: self.choose(tab="connect"), h=43)
+            if self.tab == "versions":
+                button(
+                    r, self.t("firmware"), 746, 554, 224, lambda: self.choose(tab="firmware"), h=43
+                )
+            else:
+                button(
+                    r,
+                    self.t("compare_copy"),
+                    746,
+                    554,
+                    224,
+                    lambda: self.load_copy(compare=True),
+                    h=43,
+                )
+            return
+        if self.tab in ("report", "firmware"):
             button(
                 r,
                 self.t("back"),
@@ -294,8 +322,8 @@ class Wizard:
                 554,
                 404,
                 lambda: self.choose(tab="connect"),
-                LIGHT if self.tab == "versions" else BLUE,
-                BLUE if self.tab == "versions" else WHITE,
+                LIGHT if self.tab == "firmware" else BLUE,
+                BLUE if self.tab == "firmware" else WHITE,
                 43,
             )
             return
@@ -330,6 +358,81 @@ class Wizard:
             except OSError:
                 messagebox.showwarning(self.t("title"), self.t("save_error"), parent=self.root)
 
+    def copy_dialog(self, create):
+        dialog = filedialog.asksaveasfilename if create else filedialog.askopenfilename
+        path = dialog(
+            parent=self.root,
+            title=self.t("copy_name"),
+            defaultextension=".q2lock",
+            filetypes=[("Q2 Child Lock", "*.q2lock")],
+        )
+        if not path:
+            return None
+        if create and Path(path).exists():
+            messagebox.showwarning(self.t("copy_name"), self.t("copy_failed"), parent=self.root)
+            return None
+
+        def prompt(key):
+            return simpledialog.askstring(
+                self.t("copy_name"), self.t(key), parent=self.root, show="●"
+            )
+
+        password = prompt("copy_password")
+        if password is None:
+            return None
+        if create:
+            repeat = prompt("copy_repeat")
+            if repeat is None:
+                return None
+            if password != repeat or len(password.strip()) < 12:
+                messagebox.showwarning(
+                    self.t("copy_name"), self.t("copy_mismatch"), parent=self.root
+                )
+                return None
+        return path, password
+
+    def load_copy(self, compare=False):
+        args = self.copy_dialog(False)
+        if not args:
+            return
+        try:
+            data = recovery.load(*args)
+        except (ValueError, OSError, ImportError, RecursionError):
+            messagebox.showwarning(self.t("copy_name"), self.t("copy_bad"), parent=self.root)
+            return
+        if compare:
+            lines = []
+            for key in recovery.ENVIRONMENT:
+                before, after = data[key], self.detail[key]
+
+                def fmt(value):
+                    return (
+                        diagnostics.VALUES[value][self.lang]
+                        if value in diagnostics.VALUES
+                        else value
+                    )
+
+                lines.append(
+                    f"{diagnostics.FIELDS[key][self.lang]}    {fmt(before)}  →  {fmt(after)}"
+                )
+            text = self.t("comparison") + "\n\n" + "\n".join(lines)
+        else:
+            self.fields["timeout"].set(str(data["timeout"]))
+            self.fields["pin"].set("")
+            self.fields["repeat"].set("")
+            self.choose(
+                tab="options", variant="stop" if data["stop"] else "standard", from_copy=True
+            )
+            state = "enabled" if data["auto"] else "disabled"
+            text = (
+                self.t("copy_loaded")
+                + "\n\n"
+                + self.t("previous_auto")
+                + "  "
+                + diagnostics.VALUES[state][self.lang]
+            )
+        messagebox.showinfo(self.t("copy_name"), text, parent=self.root)
+
     def start(self, action):
         if self.busy:
             return
@@ -338,10 +441,14 @@ class Wizard:
         try:
             installer.validate(host, user, port, f["password"], f["sudo"])
             settings = installer.settings_for(action, f["timeout"].strip(), f["pin"], f["repeat"])
+            if self.from_copy and action == "install" and not f["pin"]:
+                raise installer.Problem("need_pin")
         except installer.Problem as error:
             key = str(error)
             self.choose(
-                tab="options" if key in ("pin_error", "timeout_error", "no_changes") else "connect"
+                tab="options"
+                if key in ("pin_error", "timeout_error", "no_changes", "need_pin")
+                else "connect"
             )
             messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
             return
@@ -364,6 +471,11 @@ class Wizard:
             self.fields["pin"].set("")
             self.fields["repeat"].set("")
         args = (action, host, user, port, f["password"], f["sudo"], self.variant, settings)
+        if action == "prepare":
+            backup = self.copy_dialog(True)
+            if not backup:
+                return
+            args += (backup,)
         self.fields["password"].set("")
         self.fields["sudo"].set("")
         self.choose(tab="report", last=action, busy=True, result="busy", detail="")
@@ -383,9 +495,11 @@ class Wizard:
             key = str(error)
             if action == "diagnose" and key in ("interrupted", "unconfirmed", "remote"):
                 key = "diagnose_unknown"
+            if action == "prepare" and key in ("interrupted", "unconfirmed", "remote"):
+                key = "prepare_incomplete"
             self.messages.put((key, ""))
         except Exception:
-            self.messages.put(("remote", ""))
+            self.messages.put(("prepare_incomplete" if action == "prepare" else "remote", ""))
 
     def poll(self):
         try:
@@ -405,6 +519,12 @@ class Wizard:
             )
             self.root.after(70, self.poll)
         else:
+            if key == "prepare_ok" and not messagebox.askyesno(
+                self.t("firmware"), self.t("panel_question"), default="no", parent=self.root
+            ):
+                key = "panel_unconfirmed"
+            if key in ("install_ok", "settings_ok"):
+                self.from_copy = False
             self.choose(result=key, detail=detail, busy=False)
 
 
@@ -412,13 +532,30 @@ def main():
     root = tk.Tk()
     if sys.argv[1:] == ["--self-test"]:
         root.withdraw()
+        import tempfile
+
         import paramiko
 
         assert paramiko.SSHClient and installer.setup_q2.bundle()
         assert (ROOT / "desktop/on_q2.py").is_file()
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "fixture.q2lock"
+            data = dict(
+                timeout=900,
+                stop=True,
+                auto=False,
+                firmware="01.01.02.01",
+                kernel="5.10.160",
+                python="3.9.4",
+                arch="aarch64",
+                touch="found",
+                display="found",
+            )
+            recovery.save(path, "self-test fixture", data)
+            assert recovery.load(path, "self-test fixture") == data
         wizard = Wizard(root)
         for language in (0, 1):
-            for tab in ("connect", "options", "versions", "report"):
+            for tab in ("connect", "options", "versions", "firmware", "report"):
                 wizard.choose(lang=language, tab=tab, variant="stop", keypad=True)
                 root.update_idletasks()
         root.destroy()

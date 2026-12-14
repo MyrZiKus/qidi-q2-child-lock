@@ -15,6 +15,8 @@ Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the l
 
 **[Windows, macOS and Linux installation guide](INSTALL.md)** · [Diagnostic report](INSTALL.md#diagnostic-report) · [Update and rollback](INSTALL.md#update-and-rollback) · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
 
+Before a planned Q2 firmware change, the Windows installer can [save preferences and disable Child Lock](INSTALL.md#prepare-for-a-q2-firmware-change). The installer never flashes the printer. Preparation leaves the touchscreen unguarded. Owner supervision and physical checks are required.
+
 Both editions run on Q2 Linux. The desktop launchers provide an offline preview, diagnosis, compatibility check, inactive installation and removal. Installing does not lock the printer. **Neither edition is qualified for unattended use.**
 
 [Research and sources](RESEARCH.md) · [Architecture and failure modes](ARCHITECTURE.md) · [MIT license](LICENSE)

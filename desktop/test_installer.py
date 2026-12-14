@@ -84,7 +84,7 @@ REPORT["firmware"] = "01.01.02.01"
 REPORT_LINE = (diagnostics.PREFIX + json.dumps(REPORT) + "\n").encode()
 
 
-@pytest.mark.parametrize("action", installer.ACTIONS)
+@pytest.mark.parametrize("action", [a for a in installer.ACTIONS if a != "prepare"])
 def test_stream_only_after_sudo_and_ready(channel, action):
     cfg = installer.settings_for(action, "90", "0061", "0061")
     channel.recv.side_effect = [
@@ -340,10 +340,18 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
         confirm = Mock(return_value=False)
         monkeypatch.setattr(gui.messagebox, "askyesno", confirm)
         for lang in (0, 1):
-            for tab in ("connect", "options", "versions", "report"):
+            for tab in ("connect", "options", "versions", "firmware", "report"):
                 wizard.choose(lang=lang, tab=tab, variant="stop", keypad=True)
                 root.update_idletasks()
-            for action in ("remove", "settings", "install", "check", "update", "rollback"):
+            for action in (
+                "remove",
+                "settings",
+                "install",
+                "check",
+                "update",
+                "rollback",
+                "prepare",
+            ):
                 wizard.start(action)
                 assert confirm.call_args.kwargs["default"] == "no"
                 assert "0123" not in str(confirm.call_args)

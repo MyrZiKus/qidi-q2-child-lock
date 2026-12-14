@@ -25,6 +25,8 @@ if (
     raise ValueError("Invalid module manifest")
 FILES = (
     "config/modules.txt",
+    "desktop/recovery.py",
+    "desktop/firmware.py",
     "desktop/diagnostics.py",
     "desktop/inspection.py",
     "desktop/maintenance.py",

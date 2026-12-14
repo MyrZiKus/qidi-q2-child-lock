@@ -16,6 +16,7 @@
 | 2026-12-14 | 0.5.0, simulated Linux installation | Updated files from `7c0ba9a` and restored all 16 program files with configuration unchanged. Exercised damaged backups, write and reload failures, and interrupted replacement on a temporary filesystem. Hardware checks and service control were simulated. No firmware changes or physical Q2 trials. |
 | 2026-12-14 | 0.5.0, rollback regression fixtures | Verified exact profile and configuration recovery after late failures and interruptions, changes to the managed module list, preservation of a changed PIN across rollback, and refusal to toggle back to the newer version. |
 | 2026-12-14 | 0.5.0, diagnostic fixtures | Simulated changed firmware, missing files, untrusted settings, damaged and pending backups, and unavailable system services. Checked both report languages and filtering of non-report data. No live firmware update or physical Q2 connection. |
+| 2026-12-14 | 0.5.0, firmware preparation fixtures | Exercised encrypted preference backup and verification on Windows. Simulated stopped and active guard states, changed preferences, lost idle, incomplete shutdown and profile reset on Linux. No Q2, physical panel or firmware changes. |
 
 The printing-only STOP in 0.2.0a8 cannot be qualified by earlier cold-idle tests. During a pause or loss of telemetry the guard may still suppress stock input with no overlay STOP. The sections below preserve the scope of earlier checks.
 

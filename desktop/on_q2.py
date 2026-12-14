@@ -109,12 +109,17 @@ def execute(action, variant, root, settings=None, *, stream=False):
         "settings": None,
         "update": None,
         "rollback": None,
+        "snapshot": None,
+        "prepare": None,
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
     if action == "settings" and settings is None:
         raise ValueError("Missing settings")
-    if settings is not None:
+    if action in ("snapshot", "prepare"):
+        if not stream or (action == "prepare") != (settings is not None):
+            raise ValueError("Invalid preparation request")
+    elif settings is not None:
         if action not in ("settings", "install"):
             raise ValueError("Unexpected settings")
         sys.path.insert(0, str(root / "src"))
@@ -141,6 +146,16 @@ def execute(action, variant, root, settings=None, *, stream=False):
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
     check_idle()
+    if action in ("snapshot", "prepare"):
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import firmware
+        import recovery
+
+        if action == "snapshot":
+            print(recovery.PREFIX + json.dumps(firmware.snapshot(root)))
+        else:
+            firmware.prepare(root, settings, check_idle, require_inactive)
+        return
     if action in ("update", "rollback"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import maintenance

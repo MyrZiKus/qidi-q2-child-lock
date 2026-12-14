@@ -13,13 +13,14 @@ import time
 from pathlib import Path
 
 import diagnostics
+import recovery
 import setup_q2
 
 sys.path.insert(0, str(setup_q2.ROOT / "src"))
 from qidi_child_lock import config  # noqa: E402
 
 VERSION = "0.5.0"
-ACTIONS = ("diagnose", "check", "install", "settings", "remove", "update", "rollback")
+ACTIONS = ("diagnose", "check", "install", "settings", "remove", "update", "rollback", "prepare")
 
 
 class Problem(Exception):
@@ -75,6 +76,9 @@ class SessionKeys:
 
 def failure(log):
     for needle, reason in [
+        ("Preparation incomplete", "prepare_incomplete"),
+        ("Recovery settings changed", "prepare_changed"),
+        ("Invalid recovery settings", "prepare_invalid"),
         ("Setup already running", "setup_busy"),
         ("Missing or invalid backup", "backup_error"),
         ("Previous files restored", "restored"),
@@ -115,11 +119,13 @@ def summarize(log):
 
 
 def exchange(channel, action, variant, settings, sudo_password):
-    if action not in ACTIONS or variant not in ("standard", "stop"):
+    if action not in (*ACTIONS, "snapshot") or variant not in ("standard", "stop"):
         raise Problem("remote")
-    if (action in ("settings", "install")) != (settings is not None):
+    if (action in ("settings", "install", "prepare")) != (settings is not None):
         raise Problem("remote")
-    if settings is not None:
+    if action == "prepare":
+        recovery.validate(settings)
+    elif settings is not None:
         check = settings
         if action == "settings" and settings["timeout"] is None:
             check = dict(settings, timeout=config.DEFAULT["timeout"])
@@ -188,6 +194,15 @@ def exchange(channel, action, variant, settings, sudo_password):
         raise Problem("unconfirmed")
     if status != 0:
         raise Problem(failure(log))
+    if action == "snapshot":
+        try:
+            return recovery.parse(log)
+        except (ValueError, RecursionError):
+            raise Problem("prepare_invalid") from None
+    if action == "prepare":
+        if "Q2-PREPARED" not in log.splitlines():
+            raise Problem("unconfirmed")
+        return ""
     if action == "diagnose":
         try:
             return diagnostics.parse(log)
@@ -201,7 +216,24 @@ def exchange(channel, action, variant, settings, sudo_password):
     return summarize(log)
 
 
-def run(keys, confirm, action, host, user, port, password, sudo, variant, settings):
+def prepare(request, backup):
+    if not backup:
+        raise Problem("copy_failed")
+    path, passphrase = backup
+    try:
+        data = request("snapshot", None)
+    except Problem as error:
+        if str(error) in ("interrupted", "unconfirmed", "remote"):
+            raise Problem("diagnose_unknown") from None
+        raise
+    try:
+        recovery.save(path, passphrase, data)
+    except (OSError, ValueError, ImportError):
+        raise Problem("copy_failed") from None
+    return request("prepare", data)
+
+
+def run(keys, confirm, action, host, user, port, password, sudo, variant, settings, backup=None):
     try:
         import paramiko
     except ImportError:
@@ -247,17 +279,23 @@ def run(keys, confirm, action, host, user, port, password, sudo, variant, settin
                 # SSHClient verified this key against known_hosts before login.
                 keys.keys.setdefault(name, fingerprint(key))
             keys.verify(name, key, confirm)
-            with transport.open_session(timeout=15) as channel:
-                # Paramiko can wait indefinitely for an exec acknowledgement.
-                timer = threading.Timer(100, transport.close)
-                timer.daemon = True
-                timer.start()
-                try:
-                    report = exchange(channel, action, variant, settings, sudo or password)
-                except (OSError, EOFError, paramiko.SSHException):
-                    raise Problem("unconfirmed") from None
-                finally:
-                    timer.cancel()
+
+            def request(operation, data):
+                with transport.open_session(timeout=15) as channel:
+                    # Paramiko can wait indefinitely for an exec acknowledgement.
+                    timer = threading.Timer(100, transport.close)
+                    timer.daemon = True
+                    timer.start()
+                    try:
+                        return exchange(channel, operation, variant, data, sudo or password)
+                    except (OSError, EOFError, paramiko.SSHException):
+                        raise Problem("unconfirmed") from None
+                    finally:
+                        timer.cancel()
+
+            if action == "prepare":
+                return prepare(request, backup)
+            report = request(action, settings)
             if action == "diagnose":
                 return report
             return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"
