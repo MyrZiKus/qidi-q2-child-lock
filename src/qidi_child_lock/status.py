@@ -1,12 +1,15 @@
 """Display-only Moonraker data. No input, PIN or lease access."""
 
+import json
 import math
 import threading
 import time
+from dataclasses import replace
+from http.client import HTTPException
 from urllib.parse import quote
 
 from . import safety
-from .ui import Fault, JobView, Notice
+from .ui import Fault, JobView, Notice, is_printing
 
 DISPLAY_TTL = 4.0
 INTERVAL = 1.0
@@ -206,6 +209,8 @@ class Feed:
         self.estimates = Estimates(fetch_metadata, clock)
         self.startup_until = clock() + STARTUP_LIMIT
         self.latest = (-math.inf, Notice.STARTING)
+        self.job_id = 0
+        self.job_key = self.duration = None
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -224,6 +229,27 @@ class Feed:
         if not 0 <= self.clock() - stamp < DISPLAY_TTL:
             return Notice.UNAVAILABLE
         return display
+
+    def track_job(self, status, display):
+        # A repeat can begin between consecutive printing samples.
+        if not is_printing(display):
+            return display
+        stats = status["print_stats"]
+        key = (stats.get("filename"), stats.get("uid"), stats.get("plateindex"))
+        seconds = stats.get("total_duration")
+        if not safety.number(seconds) or not 0 <= seconds < 1e9:
+            seconds = None
+        if self.job_key is not None and (
+            not is_printing(self.latest[1])
+            or key != self.job_key
+            or (seconds is not None and self.duration is not None and seconds < self.duration)
+        ):
+            self.job_id += 1
+            self.duration = None
+        self.job_key = key
+        if seconds is not None:
+            self.duration = seconds
+        return replace(display, job_id=self.job_id)
 
     def poll(self):
         try:
@@ -245,9 +271,9 @@ class Feed:
             display = view(status, self.estimates)
             if not isinstance(display, JobView) or display.state not in ("PRINTING", "PAUSED"):
                 self.estimates.reset()
-            self.latest = (stamp, display)
-        except OSError:
-            # Only initial connection failures get a grace period. A loss
+            self.latest = (stamp, self.track_job(status, display))
+        except (OSError, HTTPException, json.JSONDecodeError, UnicodeDecodeError):
+            # Only transient failures during boot get a grace period. A loss
             # after the first reading must be visible immediately.
             if self.latest[1] is not Notice.STARTING:
                 self.latest = (self.latest[0], Notice.UNAVAILABLE)

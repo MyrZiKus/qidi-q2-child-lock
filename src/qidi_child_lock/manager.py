@@ -34,6 +34,7 @@ class Manager:
         self.feed = feed
         self.stop = stop
         self.stop_state = None
+        self.feedback = None
         self.stop_wait_clear = False
         self.stop_queue_drained = False
         self.hold = ui.StopHold()
@@ -60,6 +61,9 @@ class Manager:
             self.visible = False
             self.events.clear()
             self.stop_state = None
+            self.feedback = None
+            if self.stop:
+                self.stop.reset()
             self.stop_wait_clear = False
             self.stop_queue_drained = False
             self.hold.cancel()
@@ -173,6 +177,7 @@ class Manager:
             job=self.view,
             checking=self.checking is not None,
             stop=self.stop_state,
+            feedback=self.feedback,
             hold=self.hold.progress,
             phase=self.phase,
         )
@@ -254,10 +259,18 @@ class Manager:
                 if self.hold.advance(self.clock()):
                     # The input RPC may have crossed the telemetry deadline.
                     current = self.feed.current()
-                    if not ui.is_printing(current):
+                    if not ui.is_printing(current) or current.job_id != self.view.job_id:
                         self.set_view(current)
                         return
-                    self.stop.press(self.feed.current)
+                    job_id = current.job_id
+
+                    def same_job():
+                        latest = self.feed.current()
+                        return (
+                            latest if ui.is_printing(latest) and latest.job_id == job_id else None
+                        )
+
+                    self.stop.press(same_job)
                     self.checking = self.keypad_until = None
                     self.pin, self.wrong = "", False
                     self.events.clear()
@@ -266,11 +279,23 @@ class Manager:
             self.stop_state = state
             self.paint()
 
+    def read_feedback(self):
+        state = self.stop.poll() if self.stop and not self.testing else None
+        return state if state and state.value else None
+
     def set_view(self, current):
         if not ui.is_printing(current):
             self.hold.cancel()
             self.stop_state = None
-        elif self.stop and not self.testing and self.stop_state is None:
+            self.feedback = self.read_feedback()
+        elif (
+            self.stop
+            and not self.testing
+            and (self.stop_state is None or self.view.job_id != current.job_id)
+        ):
+            self.hold.cancel()
+            self.stop.reset()
+            self.feedback = None
             self.stop_state = self.stop.poll()
             self.stop_wait_clear = True
             self.stop_queue_drained = False
@@ -328,6 +353,11 @@ class Manager:
                     self.paint()
         if self.stop_state is not None and self.visible:
             self.poll_stop(previous)
+        elif self.feedback is not None and self.visible:
+            feedback = self.read_feedback()
+            if feedback != self.feedback:
+                self.feedback = feedback
+                self.paint()
         if self.checking is not None:
             self.poll_pin()
         if self.checking is not None:

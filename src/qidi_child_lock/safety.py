@@ -62,7 +62,7 @@ def get_result(path, timeout):
     try:
         conn.request("GET", path)
         response = conn.getresponse()
-        if response.status in (404, 503):
+        if response.status == 404 or 500 <= response.status < 600:
             raise ConnectionError("Printer status endpoint not ready")
         if response.status != 200:
             raise ValueError("No current status")

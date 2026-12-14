@@ -7,6 +7,8 @@ from http.client import HTTPConnection
 
 from .ui import StopState, is_printing
 
+RESULT_SECONDS = 5.0
+
 
 def request_stop():
     connection = HTTPConnection("127.0.0.1", 7125, timeout=1.0)
@@ -25,18 +27,29 @@ class StopButton:
         self.worker = None
         self.state = StopState.READY
         self.deadline = 0
+        self.sent = False
+
+    def reset(self):
+        # Detach the old result without freeing an occupied worker slot.
+        self.state = StopState.READY
 
     def press(self, current):
         if self.worker and self.worker.is_alive():
             return
         self.deadline = self.clock() + 2.0
         self.state = StopState.SENDING
+        self.sent = False
         self.ack = False
 
         def submit():
             try:
                 # Read the latest local snapshot after scheduling, without HTTP.
-                if self.clock() < self.deadline and is_printing(current()):
+                if (
+                    self.clock() < self.deadline
+                    and is_printing(current())
+                    and self.state is StopState.SENDING
+                ):
+                    self.sent = True
                     self.ack = self.send() is True and self.clock() < self.deadline
             except Exception:
                 pass  # No response details or request data in logs.
@@ -45,14 +58,16 @@ class StopButton:
         try:
             self.worker.start()
         except RuntimeError:
-            self.state = StopState.FAILED
+            self.reset()
 
     def poll(self):
         if self.state is StopState.SENDING:
-            if not self.worker.is_alive():
-                self.state = StopState.ACK if self.ack else StopState.FAILED
-            elif self.clock() >= self.deadline:
-                self.state = StopState.FAILED
-        elif self.state is StopState.ACK and self.clock() >= self.deadline + 5:
-            self.state = StopState.READY
+            if not self.worker.is_alive() or self.clock() >= self.deadline:
+                if not self.sent:
+                    self.reset()
+                else:
+                    self.state = StopState.ACK if self.ack else StopState.FAILED
+                    self.result_until = self.clock() + RESULT_SECONDS
+        elif self.state in (StopState.ACK, StopState.FAILED) and self.clock() >= self.result_until:
+            self.reset()
         return self.state
