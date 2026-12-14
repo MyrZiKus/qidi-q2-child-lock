@@ -469,18 +469,16 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
     assert m.private_text(config.PROFILE) == before
 
 
-@pytest.mark.parametrize(
-    "action", ["hardware", "install", "update", "disable_boot", "settings", "rollback"]
-)
-def test_only_standalone_enable_accepts_ready(ready, action):
+@pytest.mark.parametrize("action", ["disable_boot", "settings", "rollback", "remove"])
+def test_unrelated_operations_still_require_idle(ready, action):
     def require_idle(*, allow_ready=False):
         assert not allow_ready
         raise ValueError("Ready refused")
 
     on_q2.check_idle.side_effect = require_idle
-    settings = config.DEFAULT.copy() if action in ("settings", "install") else None
+    settings = config.DEFAULT.copy() if action == "settings" else None
     with pytest.raises(ValueError, match="Ready refused"):
-        on_q2.execute(action, "stop", ready, settings, stream=True, startup=action == "update")
+        on_q2.execute(action, "stop", ready, settings, stream=True)
     subprocess.run.assert_not_called()
 
 
@@ -527,6 +525,10 @@ def test_update_restores_startup_only_after_commit(
 
     monkeypatch.setattr(inspection, "service", service)
     on_q2.execute("update", "standard", ready, stream=True, startup=choice)
+    # Initial check, optional stop checks, replacement and optional startup.
+    assert on_q2.check_idle.call_args_list == [call(allow_ready=True)] * (
+        2 + 2 * enabled + expected
+    )
     assert config.read(config.CONFIG) == dict(before, auto=choice is True)
     assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
     commands = [c.args[0][1] for c in subprocess.run.call_args_list]

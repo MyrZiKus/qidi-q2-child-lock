@@ -16,6 +16,7 @@ from typing import NamedTuple
 import diagnostics
 import recovery
 import setup_q2
+from on_q2 import READY_ACTIONS
 
 sys.path.insert(0, str(setup_q2.ROOT / "src"))
 from qidi_child_lock import config  # noqa: E402
@@ -295,7 +296,7 @@ def exchange(
         raise Problem("unconfirmed")
     if status != 0:
         reason = failure(log)
-        raise Problem("cold_boot" if action == "enable_boot" and reason == "cold" else reason)
+        raise Problem("cold_ready" if action in READY_ACTIONS and reason == "cold" else reason)
     if guide:
         return guide.result(log)
     if action == "snapshot":

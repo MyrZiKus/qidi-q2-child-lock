@@ -246,7 +246,7 @@ def test_target_selects_preset_and_verifies_inactive(tmp_path, monkeypatch, with
         cwd=root,
         check=True,
     )
-    target.check_idle.assert_called_once()
+    target.check_idle.assert_called_once_with(allow_ready=True)
 
 
 def test_guard_failure_prevents_install(tmp_path, monkeypatch):

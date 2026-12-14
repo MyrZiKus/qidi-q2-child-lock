@@ -168,7 +168,9 @@ class Confirmation(simpledialog.Dialog):
             ).pack(fill="x", pady=(2, 0))
         tk.Label(
             master,
-            text=self.t("supervise_boot" if self.action == "enable_boot" else "supervise"),
+            text=self.t(
+                "supervise_ready" if self.action in installer.READY_ACTIONS else "supervise"
+            ),
             wraplength=474,
             anchor="w",
             justify="left",

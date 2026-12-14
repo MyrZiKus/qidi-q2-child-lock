@@ -30,10 +30,26 @@ def test_preflight_needs_two_fresh_samples(sample):
     assert not guard.renew()
 
 
-@pytest.mark.parametrize("bad", ["paused", "heating", "offline", "stale", "repeat", "unknown"])
-def test_fault_latches_and_revokes_trial(bad, sample):
+def test_ready_requires_explicit_installer_trial(sample):
+    sample["status"]["idle_timeout"]["state"] = "Ready"
+
+    def fetch(timeout):
+        return dict(sample, eventtime=time.monotonic())
+
+    with safety.TrialGuard(fetch) as guard:
+        assert guard.done.wait(1)
+        assert not guard.acquire()
+
+
+@pytest.mark.parametrize("ready", [True, False])
+@pytest.mark.parametrize(
+    "bad", ["paused", "heating", "offline", "stale", "repeat", "unknown", "printing", "busy"]
+)
+def test_fault_latches_and_revokes_trial(bad, sample, ready):
     n = 0
     first = None
+    if ready:
+        sample["status"]["idle_timeout"]["state"] = "Ready"
 
     def fetch(timeout):
         nonlocal n, first
@@ -43,6 +59,10 @@ def test_fault_latches_and_revokes_trial(bad, sample):
             first = t
         elif bad == "paused":
             sample["status"]["pause_resume"]["is_paused"] = True
+        elif bad == "printing":
+            sample["status"]["print_stats"]["state"] = "printing"
+        elif bad == "busy":
+            sample["status"]["idle_timeout"]["state"] = "Printing"
         elif bad == "heating":
             sample["status"]["extruder"]["target"] = 200
         elif bad == "offline":
@@ -55,7 +75,7 @@ def test_fault_latches_and_revokes_trial(bad, sample):
             return {}
         return dict(sample, eventtime=t)
 
-    with safety.TrialGuard(fetch) as g:
+    with safety.TrialGuard(fetch, allow_ready=ready) as g:
         runtime.await_cold(g, lambda: False)
         assert g.acquire()
         assert g.done.wait(1)

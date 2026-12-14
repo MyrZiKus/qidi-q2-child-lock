@@ -1,14 +1,16 @@
 """Exercise the hardware wizard with simulated Linux devices only."""
 
+import json
 import subprocess
 import sys
 import time
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import installer
 import maintenance as m
 import on_q2
 import pytest
+from on_q2 import check_idle
 from test_firmware import device as device
 from test_firmware import printer as printer
 from test_firmware import ready as ready
@@ -40,6 +42,44 @@ def installed(ready, monkeypatch):
     monkeypatch.setattr(q, "trial", Mock(return_value=IDENTITY))
     monkeypatch.setattr(q, "prompt", Mock(side_effect=["targets", "keys", "panel"]))
     return ready
+
+
+def test_ready_update_then_guided_checks_without_idle_timeout(installed, monkeypatch):
+    # Use the real Moonraker response validator throughout both operations.
+    heaters = {"extruder": 26.01, "heater_bed": 22.6, "heater_generic chamber": 23.06}
+    status = {
+        "webhooks": {"state": "ready"},
+        "print_stats": {"state": "standby"},
+        "idle_timeout": {"state": "Ready"},
+        "pause_resume": {"is_paused": False},
+        "virtual_sdcard": {"is_active": False},
+        "heaters": {"available_heaters": list(heaters)},
+        **{key: dict(temperature=value, target=0, power=0) for key, value in heaters.items()},
+    }
+    response = Mock(status=200)
+    response.read.side_effect = lambda n: json.dumps(
+        {"result": {"eventtime": time.monotonic(), "status": status}}
+    )
+    conn = Mock()
+    conn.getresponse.return_value = response
+    monkeypatch.setattr(on_q2.http.client, "HTTPConnection", Mock(return_value=conn))
+    on_q2.check_idle.side_effect = check_idle
+    monkeypatch.setattr(
+        q.inspection,
+        "service",
+        lambda name: (
+            ("inactive", "disabled") if name == "qidi-child-lock" else ("active", "enabled")
+        ),
+    )
+    m.CLI.write_text("previous version")
+    saved = config.CONFIG.read_bytes()
+    on_q2.execute("update", "stop", installed, stream=True, startup=None)
+    assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
+    on_q2.execute("hardware", "stop", installed, stream=True)
+    assert q.trial.call_count == 2 and config.read(config.PROFILE)["overlay_verified"]
+    assert config.CONFIG.read_bytes() == saved
+    assert conn.request.call_count == 6
+    assert all(c.args[0] == "GET" for c in conn.request.call_args_list)
 
 
 @pytest.mark.parametrize("version", ["", "vendor-build", "1.2/3", "1" * 65])
@@ -104,7 +144,8 @@ def test_profile_after_two_trials_and_explicit_choice(
     assert data["stop_button"] is (route == "panel")
     assert (data["mode"] == "continuous") is (route == "panel")
     assert q.trial.call_args.args[2:] == (69, IDENTITY)
-    assert config.CONFIG.read_bytes() == old and on_q2.check_idle.call_count == 4
+    assert config.CONFIG.read_bytes() == old
+    assert on_q2.check_idle.call_args_list == [call(allow_ready=True)] * 4
     subprocess.run.assert_not_called()
     assert capsys.readouterr().out == f"Q2-QUALIFIED {route} {startup}\n"
 
@@ -218,6 +259,7 @@ def test_real_trial_loop_with_synthetic_events(monkeypatch, stage):
     guard = q.runtime.TrialGuard
 
     def enter(self):
+        assert self.allow_ready
         self.latest = (time.monotonic(), 2)
         self.ready.set()
         return self

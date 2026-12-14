@@ -211,9 +211,11 @@ def test_guide_reports_specific_firmware_error_before_first_step(channel, messag
 
 
 @pytest.mark.parametrize(
-    "action, key", [("enable_boot", "cold_boot"), ("disable_boot", "cold"), ("update", "cold")]
+    "action", ["enable_boot", "disable_boot", "update", "install", "check", "hardware", "rollback"]
 )
-def test_only_startup_error_mentions_ready(channel, action, key):
+def test_error_mentions_accepted_idle_states(channel, action):
+    accepts_ready = action in ("check", "install", "update", "hardware", "enable_boot")
+    key = "cold_ready" if accepts_ready else "cold"
     channel.recv.side_effect = [
         b"Q2-READY\n",
         b"Operation failed: Ineligible printer state.\n",
@@ -221,8 +223,15 @@ def test_only_startup_error_mentions_ready(channel, action, key):
     ]
     channel.recv_exit_status.return_value = 1
     with pytest.raises(installer.Problem, match=f"^{key}$"):
-        installer.exchange(channel, action, "standard", None, "")
-    assert all(("Ready" in message) == (action == "enable_boot") for message in TEXT[key])
+        installer.exchange(
+            channel,
+            action,
+            "standard",
+            installer.settings_for(action, "", "", ""),
+            "",
+            guide=installer.Guide(Mock()) if action == "hardware" else None,
+        )
+    assert all(("Ready" in message) == accepts_ready for message in TEXT[key])
 
 
 def test_removal_failure_is_not_preflight():

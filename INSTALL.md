@@ -28,7 +28,7 @@ The standalone `QidiChildLock-<version>-Windows.exe` includes Python, Tk and the
 6. **Apply to existing installation** changes settings on a compatible managed installation with an inactive, disabled service. Blank PIN fields preserve the previous verifier. This operation preserves the auto-lock setting and screen variant. **Remove** stops the service and deletes the profile and PIN after confirmation. The same cold-idle requirements apply to both actions.
 7. **Settings → Stop and disable** stops the guard and disables startup without resetting the profile. Check the stock screen. **Enable startup** uses the PIN already saved on the printer, requires matching program files and enables both startup and auto-lock. It ignores unsubmitted form edits. The service skips startup without a valid matching profile. Complete the [hardware checklist](README.md#physical-qualification-checklist) with owner approval before relying on startup. A new standard installation lacks a profile and the STOP template is unverified.
 
-The standalone **Enable startup** action accepts Klipper `Ready` as well as `Idle`. It leaves the service stopped and still requires fresh status, no print or pause, and all heaters off and below 40 °C. Installation, updates and touch trials still require `Idle`.
+**Check compatibility**, **Install**, **Update**, **Test screen and touch** and **Enable startup** accept Klipper `Ready` as well as `Idle`. Each check still requires fresh status, no print or pause, and all heaters off and below 40 °C. Other maintenance actions, including changing the PIN, rollback and removal, still require `Idle`.
 
 ### Guided screen and touch checks
 
@@ -91,7 +91,7 @@ Remote actions require SSH and sudo on the Q2. OpenSSH may prompt twice for logi
 | 7 · Roll back | Restore the previous program or recover an incomplete replacement. |
 | 8 · Screen language | Set the Q2 screen language after confirmation. Requires an inactive, disabled service. |
 
-Prevent remote starts before checking, installing, updating, rolling back or removing. These actions require explicit confirmation in the launcher. They reject active printing, pauses, stale status, active heater targets and temperatures at or above 40 °C. Wait for the printer to reach Idle. Never force it into this state or change printer thresholds. No launcher starts a print, writes firmware or enables the service.
+Prevent remote starts before checking, installing, updating, rolling back or removing. These actions require explicit confirmation in the launcher. They reject active printing, pauses, stale status, active heater targets and temperatures at or above 40 °C. Check, install and update accept Ready or Idle. Rollback and removal require Idle. Never force a state or change printer thresholds. No launcher starts a print, writes firmware or enables the service.
 
 ### Command-line examples
 
@@ -192,7 +192,7 @@ If SSH is unavailable or the launcher refuses an active state, use the [recovery
 |---|---|
 | Python or Tk unavailable | Install Python with Tk. Check `python3 -m tkinter` or `python -m tkinter`. |
 | Host key verification failed | Verify the physical device and its fingerprint independently. |
-| Ineligible printer state | Wait for natural cooldown and Idle. Check Moonraker and all heater readings. |
+| Ineligible printer state | Wait for natural cooldown and the state required by the operation. Check Moonraker and all heater readings. |
 | Already exists | Review the existing installation. No files are overwritten. |
 | No compatible plane or denied DRM access | Stop at diagnosis. Keep the vendor client running. |
 | Installed, inactive | Expected result. The physical screen remains under stock control. |

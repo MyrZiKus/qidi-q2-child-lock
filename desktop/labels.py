@@ -370,9 +370,9 @@ TEXT = {
     "apply": ("Применить", "Apply"),
     "delay": ("Тайм-аут блокировки", "Auto-lock delay"),
     "seconds": ("{} с", "{} s"),
-    "supervise_boot": (
-        "Для автозапуска подходят Ready и Idle. Убедитесь, что Q2 остыл, нагрев выключен и никто не запустит печать.",
-        "Startup accepts Ready or Idle. Make sure the Q2 is cold, heaters are off and remote starts are prevented.",
+    "supervise_ready": (
+        "Убедитесь, что Q2 остыл и находится в Ready или Idle. Оставайтесь рядом и исключите удалённый запуск печати.",
+        "Make sure the Q2 is cold and in Ready or Idle. Stay nearby and prevent remote starts.",
     ),
     "supervise": (
         "Убедитесь, что принтер остыл и простаивает (Idle). Оставайтесь рядом и исключите удалённый запуск печати.",
@@ -469,7 +469,7 @@ TEXT = {
         "Файлы скопированы, но проверка установки или настроек не завершена. Не запускайте службу.",
         "Files copied, but installation or settings could not be verified. Leave the service off.",
     ),
-    "cold_boot": (
+    "cold_ready": (
         "Нужны свежие данные Moonraker, Ready или Idle, без печати и паузы. Температуры ниже 40 °C, нагрев выключен.",
         "Requires fresh Moonraker data, Ready or Idle, no print or pause, heaters off and temperatures below 40 °C.",
     ),

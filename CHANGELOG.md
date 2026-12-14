@@ -2,7 +2,7 @@
 
 ## 0.6.1 (Experimental)
 
-- The standalone **Enable startup** button accepts a cold Q2 in `Ready` without waiting for the Klipper idle timeout. Hardware checks still require `Idle`.
+- Compatibility checks, installation, updates, guided screen and touch checks and startup enablement accept a cold Q2 in `Ready` without waiting for the Klipper idle timeout.
 - Windows setup checks for an existing installation before showing the fresh-install dialog. It reports whether a PIN is set and offers actions that keep the saved PIN.
 - Added guided Windows checks for touch calibration, keypad accuracy and stock panel restoration. The owner chooses the lock mode before saving the profile. Setup leaves the service stopped and preserves startup settings.
 - Windows updates carry the startup choice over from installation. Without an override, updates retain the Q2 startup and auto-lock settings. SSH and sudo passwords are reused only within the same window and connection target.
