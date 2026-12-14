@@ -184,6 +184,23 @@ def test_timeout_after_upload_is_not_a_cancellation(channel, monkeypatch):
     channel.sendall.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "message, reason",
+    [
+        ("Unsupported Q2 firmware version format", "firmware_format"),
+        ("Q2 firmware package missing", "firmware_missing"),
+    ],
+)
+def test_guide_reports_specific_firmware_error_before_first_step(channel, message, reason):
+    channel.recv.side_effect = [b"Q2-READY\n", f"Operation failed: {message}\n".encode(), b""]
+    channel.recv_exit_status.return_value = 1
+    ask = Mock()
+    with pytest.raises(installer.Problem, match=f"^{reason}$"):
+        installer.exchange(channel, "hardware", "stop", None, "", guide=installer.Guide(ask))
+    ask.assert_not_called()
+    assert all("qd-q2-system" in text for text in TEXT[reason])
+
+
 def test_removal_failure_is_not_preflight():
     assert installer.failure("Command ['/bin/sh', 'scripts/uninstall.sh'] failed") == "remove_error"
     assert installer.failure("Command ['/bin/sh', 'scripts/install.sh'] failed") == "probe"
@@ -208,7 +225,7 @@ def test_update_startup_has_its_own_acknowledgement(channel, choice):
         return installer.exchange(channel, "update", "standard", None, "", startup=choice)
 
     result = request(b"Q2-STARTUP-ENABLED\n")
-    assert result == installer.UpdateResult("update_boot_ok", "Verified 17 files.")
+    assert result == installer.ActionResult("update_boot_ok", "Verified 17 files.")
     cmd = shlex.split(channel.exec_command.call_args.args[0])
     assert on_q2.options(cmd[-1:]) == {"startup": choice}
     assert channel.sendall.call_args.args[0].startswith(b"null\n")
@@ -616,7 +633,7 @@ def test_install_collision_then_update_reuses_session(monkeypatch, tk_root):
         run = Mock(
             side_effect=[
                 installer.Problem("exists"),
-                installer.UpdateResult("update_boot_ok", "verified"),
+                installer.ActionResult("update_boot_ok", "verified"),
             ]
         )
         monkeypatch.setattr(installer, "run", run)
@@ -670,3 +687,118 @@ def test_screen_transport_is_independent_of_pin(channel):
     assert (
         json.loads(channel.sendall.call_args.args[0].split(b"\n", 1)[0]) == installer.config.DEFAULT
     )
+
+
+@pytest.mark.parametrize("route", ["stock", "panel"])
+def test_wizard_only_accepts_complete_ordered_session(channel, route):
+    guide = installer.Guide(Mock(side_effect=["targets", "keys", route]))
+    channel.recv.side_effect = [
+        b"Q2-READY\n",
+        b"Q2-GUI",
+        b"DE targets 1.2-3 69 auto\n",
+        b"Q2-GUIDE keys 1.2-3 69 auto\n",
+        b"Q2-GUIDE save 1.2-3 69 auto\n",
+        f"Q2-QUALIFIED {route} auto\nQ2-DONE\n".encode(),
+        b"",
+    ]
+    reply = installer.exchange(channel, "hardware", "standard", None, "", guide=guide)
+    assert reply.status == "qualified_auto_ok"
+    upload, *answers = [a.args[0] for a in channel.sendall.call_args_list]
+    size, payload = upload.split(b"\n", 1)
+    assert int(size) == len(payload) < 512 * 1024
+    assert "desktop/qualification.py" in json.loads(payload)
+    assert answers == [b"targets\n", b"keys\n", (route + "\n").encode()]
+    channel.shutdown_write.assert_called_once()
+    assert guide.ask.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"Q2-GUIDE save 1.2 69 auto\n",
+        b"Q2-GUIDE keys 1.2 71 auto\n",
+        b"Q2-GUIDE keys 1.3 69 auto\n",
+        b"Q2-GUIDE keys 1.2 69 off\n",
+        b"Q2-GUIDE keys 1.2 69 auto extra\n",
+        b"Q2-QUALIFIED panel auto\nQ2-DONE\n",
+    ],
+)
+def test_guide_rejects_skipped_or_changed_steps(channel, bad):
+    guide = installer.Guide(Mock(return_value="targets"))
+    channel.recv.side_effect = [b"Q2-READY\n", b"Q2-GUIDE targets 1.2 69 auto\n", bad, b""]
+    with pytest.raises(installer.Problem, match="unconfirmed"):
+        installer.exchange(channel, "hardware", "stop", None, "", guide=guide)
+    guide.ask.assert_called_once()
+
+
+def test_guide_cancel_before_save(channel):
+    channel.recv.side_effect = [
+        b"Q2-READY\n",
+        *(f"Q2-GUIDE {stage} 1.2 72 off\n".encode() for stage in ("targets", "keys", "save")),
+    ]
+    with pytest.raises(installer.Problem, match="cancelled"):
+        installer.exchange(
+            channel,
+            "hardware",
+            "stop",
+            None,
+            "",
+            guide=installer.Guide(Mock(side_effect=["targets", "keys", None])),
+        )
+    assert channel.sendall.call_count == 3
+    assert channel.sendall.call_args.args == (b"keys\n",)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
+def test_hardware_guide_requires_deliberate_choice(monkeypatch, tk_root):
+    import windows_setup as gui
+
+    def hidden(dialog, parent, title):
+        gui.tk.Toplevel.__init__(dialog, parent)
+        dialog.withdraw()
+        dialog.parent = parent
+        dialog.result = None
+        body = gui.tk.Frame(dialog)
+        dialog.body(body)
+        body.pack(padx=5, pady=5)
+        dialog.buttonbox()
+        dialog.update_idletasks()
+
+    monkeypatch.setattr(gui.simpledialog.Dialog, "__init__", hidden)
+    root = gui.tk.Toplevel(tk_root)
+    root.withdraw()
+    try:
+        wizard = gui.Wizard(root)
+        wizard.fields["host"].set("q2.local")
+        for lang in (0, 1):
+            wizard.choose(lang=lang, tab="options")
+            root.update_idletasks()
+            labels = [w for w in root.winfo_children() if isinstance(w, gui.tk.Label)]
+            for label in labels:
+                if label["text"] in (wizard.t("pin_note"), wizard.t("delay_note")):
+                    y = int(label.place_info()["y"])
+                    assert y + label.winfo_reqheight() <= (267 if y == 222 else 373)
+            for stage in ("targets", "keys", "save"):
+                dialog = gui.HardwareStep(
+                    root, wizard.t, "mks@q2.local:22", stage, "01.01.02.01-1", "69", "auto"
+                )
+                assert dialog.winfo_reqwidth() <= 560 and dialog.winfo_reqheight() <= 622
+                assert dialog.initial_focus["text"] == wizard.t("cancel")
+                assert dialog.approve["state"] == "disabled" and not dialog.validate()
+                assert not dialog.mode.get()
+                dialog.checked.set(True)
+                if stage == "save":
+                    assert not dialog.validate()
+                    dialog.mode.set("panel")
+                assert dialog.validate()
+                dialog.approve.invoke()
+                assert dialog.result == ("panel" if stage == "save" else stage)
+            wizard.report_target = ("q2.local", "mks", "22")
+            for key in ("install_ok", "update_boot_ok", "update_ok", "current"):
+                wizard.choose(tab="report", last="update", result=key, detail="summary")
+                assert any(
+                    isinstance(w, gui.tk.Button) and w["text"] == wizard.t("hardware")
+                    for w in root.winfo_children()
+                )
+    finally:
+        root.destroy()

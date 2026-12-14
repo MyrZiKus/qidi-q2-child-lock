@@ -36,6 +36,7 @@ PUBLIC = (
     "desktop/test_maintenance.py",
     "desktop/test_diagnostics.py",
     "desktop/test_firmware.py",
+    "desktop/test_qualification.py",
     "desktop/on_q2.py",
     "desktop/package.py",
     "desktop/release.py",

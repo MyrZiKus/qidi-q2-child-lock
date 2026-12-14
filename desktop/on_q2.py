@@ -129,6 +129,7 @@ def execute(
     action, variant, root, settings=None, *, stream=False, screen=None, lang="en", startup=False
 ):
     commands = {
+        "hardware": None,
         "diagnose": None,
         "check": ["scripts/install.sh"],
         "install": [
@@ -153,7 +154,7 @@ def execute(
         raise ValueError("Invalid screen language")
     if action == "settings" and settings is None:
         raise ValueError("Missing settings")
-    if action in ("enable_boot", "disable_boot") and not stream:
+    if action in ("enable_boot", "disable_boot", "hardware") and not stream:
         raise ValueError("Unknown request")
     if not (stream and action == "update"):
         if startup is None:
@@ -190,12 +191,23 @@ def execute(
         return
     if platform.machine() != "aarch64":
         raise ValueError("Requires Q2 ARM64")
-    package = subprocess.check_output(
-        ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
-    )
+    try:
+        package = subprocess.check_output(
+            ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 1:
+            raise
+        raise ValueError("Q2 firmware package missing") from None
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
     check_idle()
+    if action == "hardware":
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import qualification
+
+        qualification.run(root, check_idle)
+        return
     if action == "check":
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import diagnostics
@@ -347,7 +359,13 @@ if __name__ == "__main__":
             if stream:
                 print("Q2-READY", flush=True)
                 settings = json.loads(sys.stdin.buffer.readline(2048))
-            unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
+            # The guided session keeps stdin open for one decision per stage.
+            size = 512 * 1024
+            if stream and sys.argv[2] == "hardware":
+                if type(settings) is not int or not 0 < settings < size:
+                    raise ValueError("Invalid bundle length")
+                size, settings = settings, None
+            unpack(sys.stdin.buffer.read(size), sys.argv[1], directory)
             execute_locked(
                 sys.argv[2], sys.argv[3], directory, settings, stream=stream, **languages
             )

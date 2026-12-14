@@ -207,6 +207,8 @@ class Confirmation(simpledialog.Dialog):
             button.bind("<Return>", command)
             if not approve:
                 self.initial_focus = button
+            else:
+                self.approve = button
         self.bind("<Escape>", self.cancel)
 
     def apply(self):
@@ -215,6 +217,102 @@ class Confirmation(simpledialog.Dialog):
             self.startup = {-1: None, 0: False, 1: True}[self.boot.get()]
         elif self.action == "install" and self.has_pin:
             self.startup = bool(self.boot.get())
+
+
+class HardwareStep(Confirmation):
+    """Every capture and the final write require separate, local confirmation."""
+
+    def __init__(self, parent, t, destination, stage, version, plane, start):
+        self.stage, self.version, self.plane, self.start = stage, version, plane, start
+        super().__init__(parent, t, "guide_" + stage, destination, [], "")
+
+    def body(self, master):
+        self.configure(bg=WHITE)
+        self.resizable(False, False)
+        master.configure(bg=WHITE, padx=19, pady=14)
+
+        def line(text, size=15, color=INK, bold=False):
+            tk.Label(
+                master,
+                text=text,
+                wraplength=500,
+                anchor="w",
+                justify="left",
+                font=("Segoe UI", -size, "bold" if bold else "normal"),
+                bg=WHITE,
+                fg=color,
+                padx=0,
+                pady=0,
+                bd=0,
+            ).pack(fill="x", pady=(0, 9))
+
+        line(self.destination, 13, BLUE, True)
+        line(self.t(self.action + "_title"), 20, INK, True)
+        line(self.t("guide_device").format(self.version, self.plane), 14, GRAY)
+        line(self.t(self.action + "_note"))
+        line(
+            self.t("guide_" + self.start if self.stage == "save" else "guide_limit"),
+            14,
+            "#914300",
+            True,
+        )
+        self.checked = tk.BooleanVar(self)
+        self.mode = tk.StringVar(self)
+        style = dict(
+            wraplength=465,
+            justify="left",
+            anchor="w",
+            bg=WHITE,
+            fg=INK,
+            activebackground=WHITE,
+            font=("Segoe UI", -15),
+            cursor="hand2",
+        )
+        tk.Checkbutton(
+            master,
+            text=self.t(self.action + "_check"),
+            variable=self.checked,
+            command=self.refresh,
+            **style,
+        ).pack(fill="x", pady=4)
+        if self.stage == "save":
+            for mode in ("panel", "stock"):
+                tk.Radiobutton(
+                    master,
+                    text=self.t("guide_" + mode),
+                    variable=self.mode,
+                    value=mode,
+                    tristatevalue="mixed",
+                    command=self.refresh,
+                    **style,
+                ).pack(fill="x", pady=4)
+
+    def buttonbox(self):
+        super().buttonbox()
+        self.refresh()
+        self.expiry = self.after(175000, self.cancel)
+
+    def destroy(self):
+        if hasattr(self, "expiry"):
+            self.after_cancel(self.expiry)
+        super().destroy()
+
+    def refresh(self):
+        ready = self.checked.get() and (
+            self.stage != "save" or self.mode.get() in ("panel", "stock")
+        )
+        self.approve.configure(
+            state="normal" if ready else "disabled",
+            bg=BLUE if ready else LIGHT,
+            disabledforeground=GRAY,
+        )
+        return ready
+
+    def validate(self):
+        return self.refresh()
+
+    def apply(self):
+        self.result = self.mode.get() if self.stage == "save" else self.stage
 
 
 class Wizard:
@@ -459,9 +557,12 @@ class Wizard:
             field("pin", 566, 147, 196, True)
             field("repeat", 774, 147, 196, True)
             label(r, self.t("pin_note"), 566, 222, 404, 14, GRAY)
-            field("timeout", 566, 298, 404)
-            label(r, self.t("delay_note"), 566, 372, 404, 13, GRAY)
-            button(r, self.t("settings"), 566, 412, 404, lambda: self.start("settings"))
+            field("timeout", 566, 267, 404)
+            label(r, self.t("delay_note"), 566, 336, 404, 13, GRAY)
+            button(r, self.t("settings"), 566, 373, 404, lambda: self.start("settings"))
+            button(
+                r, self.t("hardware"), 566, 415, 404, lambda: self.start("hardware"), BLUE, WHITE
+            )
             button(r, self.t("enable_boot"), 566, 457, 195, lambda: self.start("enable_boot"))
             button(r, self.t("disable_boot"), 769, 457, 201, lambda: self.start("disable_boot"))
         elif self.tab == "versions":
@@ -507,6 +608,59 @@ class Wizard:
                 button(r, self.t("save_report"), 810, 137, 160, self.save_report, h=33)
             target = tuple(self.fields[k].get().strip() for k in ("host", "user", "port"))
             shortcuts = shortcuts and target == self.report_target
+            test_from_report = (
+                shortcuts
+                and isinstance(self.detail, dict)
+                and self.detail["files"] == "same"
+                and self.detail["guard"] == "inactive"
+                and self.detail["profile"] in ("absent", "unverified", "qualifying", "mismatch")
+            )
+            if test_from_report:
+                button(
+                    r,
+                    self.t("hardware"),
+                    566,
+                    413,
+                    404,
+                    lambda: self.start("hardware"),
+                    BLUE,
+                    WHITE,
+                )
+            hardware = target == self.report_target and self.result in (
+                "install_ok",
+                "update_ok",
+                "startup_ok",
+                "update_boot_ok",
+                "boot_only_ok",
+                "enable_boot_ok",
+                "disable_boot_ok",
+                "settings_ok",
+                "current",
+                "trial_failed",
+                "trial_expired",
+            )
+            if hardware:
+                button(
+                    r,
+                    self.t("hardware"),
+                    566,
+                    457,
+                    404,
+                    lambda: self.start("hardware"),
+                    BLUE,
+                    WHITE,
+                )
+            elif self.result == "qualified_off_ok" and target == self.report_target:
+                button(
+                    r,
+                    self.t("enable_boot"),
+                    566,
+                    457,
+                    404,
+                    lambda: self.start("enable_boot"),
+                    BLUE,
+                    WHITE,
+                )
             if shortcuts:
                 button(
                     r, self.t("update"), 566, 457, 174, lambda: self.start("update"), BLUE, WHITE
@@ -539,7 +693,9 @@ class Wizard:
                 scroll = ttk.Scrollbar(r, command=box.yview)
                 box.configure(yscrollcommand=scroll.set)
                 top = 245 if isinstance(self.detail, dict) else 265
-                bottom = 445 if shortcuts else 495
+                bottom = 445 if shortcuts or hardware or self.result == "qualified_off_ok" else 495
+                if test_from_report:
+                    bottom = 401
                 box.place(x=566, y=top, width=388, height=bottom - top)
                 scroll.place(x=954, y=top, width=16, height=bottom - top)
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
@@ -708,7 +864,7 @@ class Wizard:
             messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
             return
         startup = False
-        if action != "diagnose":
+        if action not in ("diagnose", "hardware"):
             rows = []
             note = ""
             if action == "install":
@@ -765,12 +921,23 @@ class Wizard:
         self.messages.put(("trust", (name, algorithm, fingerprint, answer)))
         return answer.get()
 
+    def guide(self, *step):
+        answer = queue.Queue()
+        self.messages.put(("guide", (step, answer)))
+        return answer.get()
+
     def worker(self, action, *args, screen=None, startup=False):
         try:
             log = installer.run(
-                self.keys, self.trust, action, *args, screen=screen, startup=startup
+                self.keys,
+                self.trust,
+                action,
+                *args,
+                screen=screen,
+                startup=startup,
+                ask=self.guide if action == "hardware" else None,
             )
-            if isinstance(log, installer.UpdateResult):
+            if isinstance(log, installer.ActionResult):
                 self.messages.put(log)
             else:
                 self.messages.put(("startup_ok" if startup else action + "_ok", log))
@@ -790,7 +957,16 @@ class Wizard:
         except queue.Empty:
             self.root.after(70, self.poll)
             return
-        if key == "trust":
+        if key == "guide":
+            step, answer = detail
+            host, user, port = self.report_target
+            result = None
+            try:
+                result = HardwareStep(self.root, self.t, f"{user}@{host}:{port}", *step).result
+            finally:
+                answer.put(result)
+                self.root.after(70, self.poll)
+        elif key == "trust":
             name, algo, fingerprint, answer = detail
             answer.put(
                 messagebox.askyesno(

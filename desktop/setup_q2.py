@@ -45,6 +45,7 @@ FILES = (
     "config/modules.txt",
     "desktop/recovery.py",
     "desktop/firmware.py",
+    "desktop/qualification.py",
     "desktop/diagnostics.py",
     "desktop/inspection.py",
     "desktop/maintenance.py",

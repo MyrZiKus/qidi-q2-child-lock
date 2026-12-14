@@ -41,9 +41,52 @@ class Problem(Exception):
     """Only finite, local message keys cross the boundary into the UI."""
 
 
-class UpdateResult(NamedTuple):
+class ActionResult(NamedTuple):
     status: str
     detail: str
+
+
+class Guide:
+    """Keep the conversation on a single authenticated channel and in strict order."""
+
+    def __init__(self, ask):
+        self.ask = ask
+        self.stages = iter(("targets", "keys", "save"))
+        self.info = None
+        self.mode = None
+
+    def reply(self, line):
+        fields = line.decode("ascii", "replace").split()
+        if len(fields) != 5 or fields[0] != "Q2-GUIDE":
+            raise Problem("unconfirmed")
+        _, stage, version, plane, start = fields
+        info = version, plane, start
+        if (
+            stage != next(self.stages, None)
+            or not diagnostics.firmware_version(version)
+            or not re.fullmatch("[1-9][0-9]{0,9}", plane)
+            or int(plane) >= 2**32
+            or start not in ("auto", "manual", "off")
+            or self.info not in (None, info)
+        ):
+            raise Problem("unconfirmed")
+        self.info = info
+        answer = self.ask(stage, *info)
+        if answer is None:
+            raise Problem("cancelled")
+        if stage == "save" and answer in ("panel", "stock"):
+            self.mode = answer
+        elif stage == "save" or answer != stage:
+            raise Problem("unconfirmed")
+        return (answer + "\n").encode()
+
+    def result(self, log):
+        if not self.mode or log.splitlines() != [
+            f"Q2-QUALIFIED {self.mode} {self.info[2]}",
+            "Q2-DONE",
+        ]:
+            raise Problem("unconfirmed")
+        return ActionResult("qualified_" + self.info[2] + "_ok", "")
 
 
 def settings_for(action, timeout, pin, repeat):
@@ -95,6 +138,10 @@ class SessionKeys:
 
 def failure(log):
     for needle, reason in [
+        ("Panel trial incomplete", "trial_failed"),
+        ("Panel session expired", "trial_expired"),
+        ("Panel environment changed", "trial_changed"),
+        ("Panel write failed", "trial_write"),
         ("Updated but startup unconfirmed", "update_boot_unknown"),
         ("Startup unconfirmed", "startup_unknown"),
         ("Startup cancelled", "startup_failed"),
@@ -117,6 +164,8 @@ def failure(log):
         ("Unexpected service state", "active"),
         ("Refusing unknown installation", "unknown_install"),
         ("Stock service required", "client"),
+        ("Unsupported Q2 firmware version format", "firmware_format"),
+        ("Q2 firmware package missing", "firmware_missing"),
         ("Requires Q2", "platform"),
         ("Requires root", "platform"),
         ("qd-q2-system", "platform"),
@@ -144,10 +193,13 @@ def summarize(log):
     return "\n".join(rows[:15])
 
 
-def exchange(channel, action, variant, settings, sudo_password, *, screen=None, startup=False):
+def exchange(
+    channel, action, variant, settings, sudo_password, *, screen=None, startup=False, guide=None
+):
     if (
         action == "backup"
-        or action not in (*ACTIONS, "snapshot")
+        or action not in (*ACTIONS, "snapshot", "hardware")
+        or (action == "hardware") != (guide is not None)
         or variant not in ("standard", "stop")
     ):
         raise Problem("remote")
@@ -219,9 +271,18 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
         if not started and b"Q2-READY\n" in output:
             started = True
             # Transfer only the verifier after sudo has finished authenticating.
-            channel.sendall(json.dumps(settings).encode("ascii") + b"\n" + payload)
-            channel.shutdown_write()
+            header = len(payload) if guide else settings
+            channel.sendall(json.dumps(header).encode("ascii") + b"\n" + payload)
+            if not guide:
+                channel.shutdown_write()
             output.clear()
+        elif guide and started and output.startswith(b"Q2-GUIDE ") and b"\n" in output:
+            answer = guide.reply(output)
+            channel.sendall(answer)
+            if guide.mode:
+                channel.shutdown_write()
+            output.clear()
+            deadline = time.monotonic() + 90
     log = output.decode("utf-8", errors="replace")
     if not started:
         raise Problem("sudo_error" if sent_password or "sudo:" in log else failure(log))
@@ -234,6 +295,8 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
         raise Problem("unconfirmed")
     if status != 0:
         raise Problem(failure(log))
+    if guide:
+        return guide.result(log)
     if action == "snapshot":
         try:
             return recovery.parse(log)
@@ -255,8 +318,8 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
             # The replacement step reports the intermediate disabled state.
             detail = summarize(log).replace(" Service inactive and disabled.", "")
             status = "boot_only_ok" if "Q2-STARTUP-ONLY" in lines else "update_boot_ok"
-            return UpdateResult(status, detail)
-        return UpdateResult("update_ok", summarize(log))
+            return ActionResult(status, detail)
+        return ActionResult("update_ok", summarize(log))
     if (startup or action == "enable_boot") and "Q2-STARTUP-ENABLED" not in log.splitlines():
         raise Problem("startup_unknown")
     if action == "diagnose" or (action == "check" and diagnostics.PREFIX in log):
@@ -305,6 +368,7 @@ def run(
     *,
     screen=None,
     startup=False,
+    ask=None,
 ):
     try:
         import paramiko
@@ -355,7 +419,8 @@ def run(
             def request(operation, data):
                 with transport.open_session(timeout=15) as channel:
                     # Paramiko can wait indefinitely for an exec acknowledgement.
-                    timer = threading.Timer(100, transport.close)
+                    guide = Guide(ask) if operation == "hardware" and ask else None
+                    timer = threading.Timer(700 if guide else 100, transport.close)
                     timer.daemon = True
                     timer.start()
                     try:
@@ -367,6 +432,7 @@ def run(
                             sudo or password,
                             screen=screen,
                             startup=startup,
+                            guide=guide,
                         )
                     except (OSError, EOFError, paramiko.SSHException):
                         raise Problem("unconfirmed") from None
@@ -379,8 +445,8 @@ def run(
             if action == "diagnose" or isinstance(report, dict):
                 return report
             heading = f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n"
-            if isinstance(report, UpdateResult):
-                return UpdateResult(report.status, heading + report.detail)
+            if isinstance(report, ActionResult):
+                return ActionResult(report.status, heading + report.detail)
             return heading + report
         except paramiko.BadHostKeyException:
             raise Problem("changed") from None

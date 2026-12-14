@@ -1,6 +1,87 @@
 """Installer text. The Q2 screen has its own language selector."""
 
 TEXT = {
+    "hardware": ("Проверить экран и сенсор", "Test screen and touch"),
+    "guide_device": ("Прошивка {}   ·   Слой экрана {}", "Firmware {}   ·   Display plane {}"),
+    "guide_targets_title": ("1 из 3   ·   Калибровка сенсора", "1 of 3   ·   Touch calibration"),
+    "guide_targets_note": (
+        "Встаньте у Q2. После запуска дождитесь синего квадрата. Коснитесь центра каждой из пяти мишеней одним пальцем. Каждый раз отпускайте палец. Когда мишень исчезнет, уберите руки.",
+        "Stand by the Q2. Wait for a blue square, then tap the centers of five targets in turn. Use one finger and lift it after each tap. Keep hands away when the targets disappear.",
+    ),
+    "guide_limit": (
+        "До 10 секунд штатные кнопки, включая остановку, будут недоступны. Кнопки «Стоп» в тесте нет. Не касайтесь экрана во время перехода.",
+        "Stock touch controls, including stop, will be blocked for up to 10 seconds. This test has no STOP button. Do not touch the screen during transitions.",
+    ),
+    "guide_targets_check": (
+        "Я у остывшего Q2 в простое. Удалённый запуск исключён. У меня есть независимый способ остановки и доступ по SSH для восстановления.",
+        "I am at a cold, idle Q2. Remote starts are prevented. I have an independent means of stopping the machine and SSH recovery access.",
+    ),
+    "guide_targets": ("Показать мишени", "Show targets"),
+    "guide_keys_title": ("2 из 3   ·   Проверка клавиатуры", "2 of 3   ·   Keypad check"),
+    "guide_keys_note": (
+        "Калибровка рассчитана. Проверьте штатный экран и безобидное касание. Запустите тест и нажимайте только подсвеченные клавиши 1 → 6 → 0. Свой PIN не вводите.",
+        "Calibration calculated. Check the stock screen and try a harmless tap. Start the test, then tap only the highlighted keys 1 → 6 → 0. Do not enter your PIN.",
+    ),
+    "guide_keys_check": (
+        "Все мишени были видны. Штатный экран и касания восстановились без случайных нажатий. Q2 по-прежнему в простое.",
+        "All targets were visible. Stock display and touch returned without stray taps. The Q2 is still idle.",
+    ),
+    "guide_keys": ("Показать клавиатуру", "Show keypad"),
+    "guide_save_title": ("3 из 3   ·   Профиль блокировки", "3 of 3   ·   Lock profile"),
+    "guide_save_note": (
+        "Клавиши распознаны. Проверьте штатный экран и касание ещё раз. Выберите режим для нового профиля. При сомнениях отмените сохранение. Печать и аварийная остановка в тестах не проверялись.",
+        "Keys matched. Check the stock screen and touch again. Choose a mode for the replacement profile. Cancel if unsure. Printing and emergency stop were untested.",
+    ),
+    "guide_save_check": (
+        "Клавиатура была видна целиком, цвета верны. Экран и сенсор восстановились без случайных нажатий.",
+        "The entire keypad was visible with correct colors. Stock display and touch returned without stray taps.",
+    ),
+    "guide_panel": (
+        "Принимаю экспериментальный режим с кнопкой «Стоп». Блокировка действует и во время печати. Штатный экран недоступен. «Стоп» без PIN виден только при печати, исчезает на паузе и при потере данных.",
+        "I accept experimental continuous locking during printing. Stock controls are blocked. The lock screen offers PIN-free STOP only during printing. It disappears on pause or data loss.",
+    ),
+    "guide_stock": (
+        "Только холодный простой. Я отдельно проверил доступность штатной аварийной остановки при захвате сенсора. Для Q2 с остановкой только на экране этот вариант не подходит.",
+        "Cold idle only. I independently verified that stock emergency controls remain accessible during capture. Unsuitable for a Q2 with touchscreen-only stop.",
+    ),
+    "guide_auto": (
+        "После перезагрузки Q2 включится автоблокировка.",
+        "Auto-lock will be enabled at the next Q2 boot.",
+    ),
+    "guide_manual": (
+        "Автозапуск включён, автоблокировка выключена.",
+        "Startup is enabled, auto-lock is off.",
+    ),
+    "guide_off": ("Автозапуск останется выключенным.", "Startup will stay off."),
+    "guide_save": ("Сохранить профиль", "Save profile"),
+    "qualified_auto_ok": (
+        "Профиль сохранён. Автозапуск и автоблокировка включены. После перезагрузки Q2 проверьте разблокировку своим PIN под присмотром.",
+        "Profile saved. Startup and auto-lock enabled. After rebooting the Q2, supervise a test unlock with your PIN.",
+    ),
+    "qualified_manual_ok": (
+        "Профиль сохранён. Служба запустится при следующей загрузке Q2. Автоблокировка выключена.",
+        "Profile saved. The service will start at the next Q2 boot. Auto-lock is off.",
+    ),
+    "qualified_off_ok": (
+        "Профиль сохранён. Служба остановлена. Чтобы включить блокировку после перезагрузки Q2, включите автозапуск.",
+        "Profile saved. Service stopped. Enable startup to use automatic locking at the next Q2 boot.",
+    ),
+    "trial_failed": (
+        "Тест не завершён или касания не совпали. Профиль не изменён. Уберите руки, дождитесь штатного экрана и проверьте сенсор перед повтором.",
+        "The trial failed or taps did not match. Profile unchanged. Keep hands clear, wait for the stock screen and check touch before retrying.",
+    ),
+    "trial_expired": (
+        "Время ожидания истекло. Начните проверку заново.",
+        "Session expired. Start the checks again.",
+    ),
+    "trial_changed": (
+        "Состояние Q2 изменилось. Повторите диагностику.",
+        "Q2 state changed. Run diagnostics again.",
+    ),
+    "trial_write": (
+        "Не удалось сохранить профиль. Проверьте отчёт до перезагрузки.",
+        "Profile save failed. Check diagnostics before rebooting.",
+    ),
     "title": ("Установка", "Setup"),
     "preview": ("Предпросмотр", "Preview"),
     "screen_language": ("Язык экрана Q2", "Q2 screen language"),
@@ -210,8 +291,8 @@ TEXT = {
         "Set a PIN in Settings to use this option.",
     ),
     "startup_ok": (
-        "Автозапуск и автоблокировка включены. Сейчас экран открыт. До проверки профиля служба не запустится. См. README.md.",
-        "Startup and auto-lock enabled. The screen is still unlocked. Startup requires a verified hardware profile. See README.md.",
+        "Автозапуск и автоблокировка включены. Экран открыт. До перезагрузки проверьте экран и сенсор.",
+        "Startup and auto-lock enabled. Screen unlocked. Check the display and touch before rebooting.",
     ),
     "startup_failed": (
         "Не удалось включить автозапуск. Программа установлена, служба выключена.",
@@ -240,8 +321,8 @@ TEXT = {
     "repeat": ("Повторите PIN", "Repeat PIN"),
     "timeout": ("Тайм-аут блокировки, с", "Auto-lock delay, seconds"),
     "pin_note": (
-        "Введите 4 цифры или оставьте оба поля пустыми. При установке PIN можно задать позже. При изменении настроек пустые поля сохраняют прежний PIN.",
-        "Enter 4 digits or leave both fields blank. You can set a PIN later. Blank fields preserve the PIN on an existing installation.",
+        "4 цифры. Оставьте поля пустыми, чтобы сохранить PIN или задать его после установки.",
+        "Use 4 digits. Leave blank to keep your current PIN or set one after installation.",
     ),
     "delay_note": (
         "От 1 до 86 400 с. Пустое поле сохраняет текущий тайм-аут. При первой установке по умолчанию 60 с.",
@@ -426,6 +507,14 @@ TEXT = {
         "Unknown or incompatible installation.",
     ),
     "client": ("Штатный клиент QIDI должен работать.", "The stock QIDI client must be running."),
+    "firmware_format": (
+        "Пакет qd-q2-system найден, но формат номера прошивки не поддерживается. Проверьте версию прошивки на Q2.",
+        "The qd-q2-system package was found, but its version format is unsupported. Check the firmware version on the Q2.",
+    ),
+    "firmware_missing": (
+        "Не найден установленный пакет прошивки qd-q2-system. Проверьте адрес принтера и модель Q2.",
+        "No installed qd-q2-system firmware package was found. Check the printer address and Q2 model.",
+    ),
     "platform": (
         "Проверьте модель Q2, ARM64, пакет qd-q2-system и системный Python 3.9+.",
         "Check Q2 model, ARM64, qd-q2-system and system Python 3.9+.",
@@ -443,8 +532,8 @@ TEXT = {
         "Preflight passed. Verify physical touch and visibility separately before activation.",
     ),
     "install_ok": (
-        "Установка проверена. Служба выключена, экран разблокирован. Дальнейшие проверки описаны в README.md.",
-        "Installation verified. Service disabled and touchscreen unlocked. See README.md for hardware checks.",
+        "Установка проверена. Служба выключена. Задайте PIN, если ещё не сделали этого, и проверьте экран и сенсор.",
+        "Installation verified. Service disabled. Set a PIN if needed, then test the screen and touch.",
     ),
     "remove_ok": ("Child Lock и настройки PIN удалены.", "Child Lock and PIN settings removed."),
     "settings_ok": (
