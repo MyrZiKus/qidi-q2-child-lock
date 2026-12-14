@@ -13,6 +13,15 @@ from qidi_child_lock import config, safety, stop, ui
 ROOT = Path(__file__).parents[1]
 SYNC = (0, 0, 0)
 UP = [(3, 57, -1), (1, 330, 0), SYNC]
+PRINTING = ui.JobView("PRINTING", 99, 215, 60, 30)
+NOT_PRINTING = [
+    ui.Notice.FAULT,
+    ui.Notice.UNAVAILABLE,
+    *(
+        ui.JobView(state, 0, 32, 27, 24)
+        for state in ("IDLE", "STANDBY", "PAUSED", "HEATING", "COOLING", "BUSY", "FINISHED")
+    ),
+]
 
 
 def press(x=60, y=220):
@@ -24,6 +33,13 @@ def step(manager, events=()):
     manager.step()
 
 
+@pytest.fixture
+def printing(manager):
+    manager.feed = Mock()
+    manager.feed.current.return_value = PRINTING
+    return manager
+
+
 def wait(manager, clock, duration):
     end = clock() + duration
     while clock() < end:
@@ -32,15 +48,16 @@ def wait(manager, clock, duration):
 
 
 @pytest.fixture
-def armed(manager, clock):
-    manager.guard = safety.LocalLease(clock)
-    manager.stop = stop.StopButton(Mock(return_value=False), clock)
-    assert manager.lock()
-    return manager
+def armed(printing, clock):
+    printing.guard = safety.LocalLease(clock)
+    printing.stop = stop.StopButton(Mock(return_value=False), clock)
+    assert printing.lock()
+    return printing
 
 
 @pytest.mark.parametrize("cut", [2, 5, 8])
-def test_contact_during_first_paint_cannot_stop_job(manager, clock, cut):
+def test_contact_during_first_paint_cannot_stop_job(printing, clock, cut):
+    manager = printing
     manager.guard = safety.LocalLease(clock)
     manager.stop = stop.StopButton(Mock(return_value=True), clock)
     tap = press() + UP
@@ -57,7 +74,7 @@ def test_contact_during_first_paint_cannot_stop_job(manager, clock, cut):
     manager.stop.send.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["locked", "pin", "checking", "draining", "offline"])
+@pytest.mark.parametrize("case", ["locked", "pin", "checking", "draining"])
 def test_only_full_hold_sends_once(armed, clock, case):
     m = armed
     started, release = threading.Event(), threading.Event()
@@ -76,9 +93,6 @@ def test_only_full_hold_sends_once(armed, clock, case):
     if case == "draining":
         m.unlock()
         m.touch.clear.return_value = False
-    if case == "offline":
-        m.feed = Mock()
-        m.feed.current.return_value = ui.Notice.UNAVAILABLE
     try:
         step(m, press())
         start = clock()
@@ -106,8 +120,11 @@ def test_only_full_hold_sends_once(armed, clock, case):
     m.stop.send.assert_called_once_with()
 
 
-@pytest.mark.parametrize("case", ["off", "trial", "drag", "outside"])
-def test_never_send_when_unavailable_or_outside(manager, clock, case):
+@pytest.mark.parametrize("case", ["off", "trial", "drag", "outside", "no-reader"])
+def test_never_send_when_unavailable_or_outside(printing, clock, case):
+    manager = printing
+    if case == "no-reader":
+        manager.feed = None
     manager.guard = safety.LocalLease(clock)
     send = Mock(return_value=True)
     if case != "off":
@@ -166,16 +183,95 @@ def test_release_pending_at_deadline(armed, clock, partial):
     armed.stop.send.assert_not_called()
 
 
-def test_finished_print_cancels_before_dispatch(armed, clock):
-    armed.feed = Mock()
-    armed.feed.current.return_value = ui.JobView("PRINTING", 99, 215, 60, 30)
+def test_correct_pin_during_stop_keeps_original_deadline(armed, clock):
+    m = armed
+    m.touch.clear.side_effect = lambda: not m.touch.frames.live
+    m.key("PIN")
+    attempt = Mock(valid=True, deadline=clock() + 4)
+    m.checking = attempt
+    attempt.worker.is_alive.return_value = True
+    step(m, press())
+    wait(m, clock, 0.5)
+    attempt.worker.is_alive.return_value = False
+    step(m)
+    assert m.state == "draining"
+    wait(m, clock, 1.25)
+    m.stop.send.assert_not_called()
+    wait(m, clock, 0.25)
+    assert m.stop.worker is not None
+    m.stop.worker.join(1)
+    wait(m, clock, 2.25)
+    m.stop.send.assert_called_once_with()
+    m.touch.release.assert_not_called()
+    step(m, UP)
+    wait(m, clock, 0.25)
+    assert m.state == "open"
+
+
+@pytest.mark.parametrize("job", NOT_PRINTING)
+@pytest.mark.parametrize("draining", [False, True])
+def test_leaving_printing_cancels_before_dispatch(armed, clock, draining, job):
+    if draining:
+        armed.unlock()
+        armed.touch.clear.return_value = False
     step(armed, press())
     wait(armed, clock, 1.75)
-    armed.feed.current.return_value = ui.JobView("FINISHED", 100, 34, 28, 27)
+    armed.feed.current.return_value = job
     clock.return_value += 0.25
     step(armed)
     assert not armed.hold.progress
+    assert armed.stop_state is None
+    assert armed.overlay.paint.call_args.args[0] == ui.render(
+        job=job, keypad=draining, draining=draining
+    )
+    step(armed, UP)
+    step(armed, press())
+    wait(armed, clock, 2.25)
     armed.stop.send.assert_not_called()
+
+
+@pytest.mark.parametrize("cut", [0, 2, 5])
+def test_stop_requires_a_new_press_after_becoming_visible(armed, clock, cut):
+    m = armed
+    frames = m.touch.frames
+    m.touch.clear.side_effect = lambda: not (frames.live or frames.partial or frames.button)
+    m.feed.current.return_value = ui.JobView("IDLE", 0, 25, 25, 25)
+    step(m)
+    m.key("PIN")
+    m.key("2")
+    m.feed.current.return_value = PRINTING
+    m.touch.pending.return_value = cut == 0
+    step(m, press()[:cut])
+    m.touch.pending.return_value = False
+    step(m, press()[cut:])
+    wait(m, clock, 2.25)
+    m.stop.send.assert_not_called()
+    assert m.pin == "2"
+    step(m, UP)
+    step(m, press())
+    wait(m, clock, 2.25)
+    m.stop.worker.join(1)
+    m.stop.send.assert_called_once_with()
+
+
+def test_stop_feedback_and_lift_prompt_are_both_visible():
+    def region(frame, top, bottom):
+        return frame[top * ui.W * 4 : bottom * ui.W * 4]
+
+    frames = [
+        ui.render(job=PRINTING, draining=True, stop=state)
+        for state in (
+            ui.StopState.READY,
+            ui.StopState.SENDING,
+            ui.StopState.ACK,
+            ui.StopState.FAILED,
+        )
+    ]
+    assert len({region(frame, 138, 164) for frame in frames}) == 4
+    assert len({region(frame, 164, 190) for frame in frames}) == 1
+    assert region(frames[0], 164, 190) != region(
+        ui.render(job=PRINTING, stop=ui.StopState.READY), 164, 190
+    )
 
 
 def test_close_and_relock_forget_hold(armed, clock):
@@ -262,8 +358,18 @@ def test_demo_is_inert_and_target_is_fixed(monkeypatch, clock):
         )
 
     expected = region(model.frame())
-    for name in preview["SCENES"]:
+    for name, job in preview["SCENES"].items():
+        model.hide()
         model.choose(name)
+        if name != "Printing":
+            assert model.frame() == ui.render(job=job, keypad=False)
+            model.press("PIN")
+            assert model.frame() == ui.render(job=job)
+            model.down((x, y))
+            clock.return_value += 2.5
+            model.expire()
+            assert model.stop is ui.StopState.READY and not model.hold.progress
+            continue
         assert region(model.frame()) == expected
         model.press("PIN")
         assert region(model.frame()) == expected

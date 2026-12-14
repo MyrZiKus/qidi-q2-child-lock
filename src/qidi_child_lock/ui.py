@@ -62,6 +62,10 @@ class JobView:
             raise ValueError("Invalid temperature")
 
 
+def is_printing(job):
+    return isinstance(job, JobView) and job.state == "PRINTING"
+
+
 def edit_pin(pin, key):
     if key == "C":
         return ""
@@ -225,7 +229,12 @@ class Frame:
             self.tile(
                 "compact-" + (job.name if job else "IDLE"), 104, 110 if stop else 136, center=True
             )
-        self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
+        if prompt == "LIFT" and stop and stop.value:
+            # The PIN is cleared. Use its row for STOP feedback, leaving
+            # the lift instruction visible until the last finger is up.
+            self.tile("pin-" + stop.name, 104, 151, center=True)
+        else:
+            self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
         self.tile("pin-" + prompt, 104, 177 if stop else 226, center=True)
         for key, (x, y, _, h) in KEYS.items():
             self.tile("key" + key, x, y + h // 2)
@@ -252,6 +261,8 @@ def render(
     hold=0,
 ):
     frame = Frame()
+    if not is_printing(job):
+        stop = None
     if keypad:
         if draining:
             prompt = "LIFT"

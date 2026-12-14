@@ -227,6 +227,49 @@ def test_bad_progress_cannot_affect_capture(continuous, sample, bad):
     assert continuous.view is ui.Notice.UNAVAILABLE
 
 
+def test_visible_drain_tracks_temperatures_faults_and_staleness(continuous, sample, clock):
+    m = continuous
+    m.feed.poll()
+    assert m.lock()
+    m.unlock()
+    m.touch.clear.return_value = False
+    for state, expected in [
+        ("ready", ui.JobView("COOLING", 0, 80, 25, 25)),
+        ("shutdown", ui.Notice.FAULT),
+    ]:
+        clock.return_value += 0.25
+        sample["eventtime"] = clock()
+        sample["status"]["extruder"]["temperature"] = 80
+        sample["status"]["webhooks"]["state"] = state
+        m.feed.poll()
+        m.step()
+        assert m.view == expected
+        assert m.overlay.paint.call_args.args[0] == ui.render(draining=True, job=expected)
+    for _ in range(16):
+        clock.return_value += 0.25
+        m.step()
+    assert m.view is ui.Notice.UNAVAILABLE
+    assert m.state == "draining"
+    m.touch.release.assert_not_called()
+
+
+def test_drain_stops_painting_after_overlay_removal(continuous, sample, clock):
+    m = continuous
+    assert m.lock()
+    m.unlock()
+    m.touch.pending.side_effect = [False, True, False]
+    clock.return_value += 0.26
+    m.step()
+    assert m.state == "draining" and not m.visible
+    m.overlay.paint.reset_mock()
+    sample["eventtime"] = clock()
+    m.feed.poll()
+    clock.return_value += 0.26
+    m.step()
+    m.overlay.paint.assert_not_called()
+    assert m.state == "open"
+
+
 def test_machine_fault_stays_visible_during_pin(continuous, sample):
     sample["status"]["webhooks"]["state"] = "shutdown"
     continuous.feed.poll()

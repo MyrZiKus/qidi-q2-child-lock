@@ -34,6 +34,7 @@ class Manager:
         self.feed = feed
         self.stop = stop
         self.stop_state = None
+        self.stop_wait_clear = False
         self.hold = ui.StopHold()
         self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
         self.view = None
@@ -57,6 +58,7 @@ class Manager:
             self.visible = False
             self.events.clear()
             self.stop_state = None
+            self.stop_wait_clear = False
             self.hold.cancel()
             self.checking = None
             self.keypad_until = None
@@ -105,7 +107,8 @@ class Manager:
                     self.view = self.feed.current()
                 elif isinstance(self.guard, LocalLease):
                     self.view = ui.Notice.UNAVAILABLE
-                self.stop_state = self.stop.poll() if self.stop and not test else None
+                if self.stop and not test and ui.is_printing(self.view):
+                    self.stop_state = self.stop.poll()
                 frame = ui.render(keypad=test, job=self.view, stop=self.stop_state)
                 self.check_age()
                 self.overlay.show(frame)
@@ -146,7 +149,8 @@ class Manager:
         self.check_age()
 
     def unlock(self):
-        self.hold.cancel()
+        # STOP stays visible and operable until the last contact clears.
+        # A PIN result must not reset a hold already in progress.
         self.checking = None
         self.lock_on_start = False
         self.activity = self.clock()
@@ -154,9 +158,10 @@ class Manager:
         if self.state not in ("open", "draining"):
             self.state = "draining"
             if self.overlay:
-                self.paint(draining=True)
+                self.paint()
 
-    def paint(self, draining=False):
+    def paint(self):
+        draining = self.state == "draining"
         frame = ui.render(
             4 if self.checking else len(self.pin),
             self.wrong,
@@ -211,6 +216,8 @@ class Manager:
             raise
 
     def stop_report(self):
+        if self.stop_wait_clear:
+            return
         frames = self.touch.frames
         if frames.invalid or len(frames.live) != 1 or not frames.button:
             self.hold.cancel()
@@ -223,6 +230,10 @@ class Manager:
             self.hold.move(point)
 
     def poll_stop(self, previous):
+        # A press may have begun before the first printing frame was painted.
+        # Keep parsing PIN input, but require a clean boundary for STOP.
+        if self.stop_wait_clear and self.touch.clear() and not self.touch.pending():
+            self.stop_wait_clear = False
         # A stationary Goodix contact can be silent. Consume all available
         # reports (including releases) before considering the deadline.
         if self.hold.started is not None and not self.touch.frames.partial:
@@ -236,7 +247,7 @@ class Manager:
         state = self.stop.poll()
         if state != self.stop_state or previous != self.hold.progress:
             self.stop_state = state
-            self.paint(draining=self.state == "draining")
+            self.paint()
 
     def _step(self):
         now = self.clock()
@@ -274,15 +285,15 @@ class Manager:
                 self.stop_report()
             if tap and self.state == "locked":
                 self.events.append(tap)
-        if self.state == "locked" and self.feed is not None:
+        if self.visible and self.state in ("locked", "draining") and self.feed is not None:
             current = self.feed.current()
             if current != self.view:
-                if (
-                    isinstance(current, ui.JobView)
-                    and current.state in ("FINISHED", "COOLING", "IDLE", "STANDBY")
-                    and getattr(self.view, "state", None) != current.state
-                ):
+                if not ui.is_printing(current):
                     self.hold.cancel()
+                    self.stop_state = None
+                elif self.stop and not self.testing and self.stop_state is None:
+                    self.stop_state = self.stop.poll()
+                    self.stop_wait_clear = True
                 self.view = current
                 self.paint()
         if self.stop_state is not None and self.visible:

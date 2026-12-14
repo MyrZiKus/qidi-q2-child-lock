@@ -72,7 +72,7 @@ class Demo:
 
     def down(self, point):
         self.hold.cancel()
-        if self.stop and ui.contains(ui.STOP, point):
+        if self.stop and ui.is_printing(SCENES[self.scene]) and ui.contains(ui.STOP, point):
             self.hold.begin(point, self.clock())
             return None
         return point
@@ -354,7 +354,7 @@ def run():
     variant = tk.BooleanVar(value=model.stop is not None)
     tk.Checkbutton(
         window,
-        text="Показать кнопку «Стоп»",
+        text="Показывать «Стоп» во время печати",
         variable=variant,
         command=toggle,
         bg="#10151e",

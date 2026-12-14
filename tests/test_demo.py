@@ -166,12 +166,17 @@ def test_panel_extremes(preview, keypad, stop):
 
 
 def test_stop_progress_and_feedback():
+    job = ui.JobView("PRINTING", 53, 215, 60, 30)
     rings = {ui.bitmap(f"ring{step}") for step in range(ui.STOP_STEPS + 1)}
     assert len(rings) == ui.STOP_STEPS + 1
     for keypad in (False, True):
-        assert len({ui.render(keypad=keypad, stop=state) for state in ui.StopState}) == len(
-            ui.StopState
-        )
+        assert len(
+            {ui.render(job=job, keypad=keypad, stop=state) for state in ui.StopState}
+        ) == len(ui.StopState)
+        for other in (None, *ui.Notice, ui.JobView("IDLE", 0, 25, 25, 25)):
+            assert ui.render(job=other, keypad=keypad, stop=ui.StopState.READY) == ui.render(
+                job=other, keypad=keypad
+            )
 
 
 @pytest.mark.parametrize(

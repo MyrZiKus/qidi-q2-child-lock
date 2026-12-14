@@ -15,7 +15,17 @@ from qidi_child_lock import cli, config, runtime, safety
 
 @pytest.mark.parametrize(
     "reason",
-    ["sigterm", "broken-config", "changed-profile", "numeric-flag", "bad-frame", "continuous"],
+    [
+        "sigterm",
+        "broken-config",
+        "changed-profile",
+        "numeric-flag",
+        "bad-frame",
+        "continuous",
+        "set-timeout",
+        "disable",
+        "enable",
+    ],
 )
 def test_service(reason, tmp_path, monkeypatch, cfg, sample):
     profile = dict(
@@ -35,17 +45,29 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
     monkeypatch.setattr(runtime, "platform_check", lambda: "1.2")
     monkeypatch.setattr(runtime, "SOCKET", str(tmp_path / "control"))
     config.PROFILE.write_text(json.dumps(profile))
-    config.CONFIG.write_text(json.dumps(cfg))
+    edits = {"set-timeout": ["set-timeout", "90"], "disable": ["disable"], "enable": ["enable"]}
+    initial = dict(cfg, auto=reason == "disable")
+    config.CONFIG.write_text(json.dumps(initial))
     ctx = mp.get_context("fork")
     released = ctx.Event()
     corrupt = ctx.Event()
     held = ctx.Event()
+    reloaded = ctx.Event()
 
     def telemetry():
         sample["eventtime"] = time.monotonic()
         return sample
 
     def child():
+        read = config.read
+
+        def watch_config(path):
+            data = read(path)
+            if path == config.CONFIG and data != initial:
+                reloaded.set()
+            return data
+
+        config.read = watch_config
         device = Mock()
         device.grab.side_effect = lambda stamp: held.set()
         device.read.side_effect = lambda: [(0, 3, 0)] if corrupt.is_set() else []
@@ -79,6 +101,11 @@ def test_service(reason, tmp_path, monkeypatch, cfg, sample):
         time.sleep(0.3)
         assert cli.control("lock") == "locked"
         assert held.is_set()
+        if reason in edits:
+            assert cli.execute(edits[reason]) == 0
+            assert reloaded.wait(2)
+            assert cli.control("status") == "locked"
+            assert not released.is_set()
         if reason == "continuous":
             time.sleep(1.05)
             assert cli.control("status") == "locked"

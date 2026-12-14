@@ -2,7 +2,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Current implementation · experimental.** Supervised cold-idle trials on one Q2 demonstrated touch capture, PIN release and the overlay STOP. The continuous service was also started on that printer while the machine was stationary, with the owner accepting the overlay STOP. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation and the example profiles leave the lock disabled.
+**0.2.0a8 · experimental.** This build has only been tested offline. The [0.2.0a7 record](QUALIFICATION.md#evidence-by-version) describes earlier supervised trials on a stationary Q2. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation and the example profiles leave the lock disabled.
 
 ## Choose the screen
 
@@ -11,7 +11,7 @@ Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the l
 | Standard · default | With STOP · opt in |
 |---|---|
 | ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
-| The lock icon opens PIN entry. No printer commands. | Hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
+| The lock icon opens PIN entry. No printer commands. | During printing, hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
 
 **[Windows, macOS and Linux installation guide](INSTALL.md)** · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
 
@@ -43,7 +43,7 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **Нет данных** (no data) and **Ошибка** (fault). A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Select **Показать кнопку «Стоп»** (simulated STOP) or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. A real stop request is possible only in the qualified daemon with the STOP option enabled.
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Choose **Печать** and select **Показывать «Стоп» во время печати** (simulated STOP) or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. Only the daemon can submit a request, with the STOP option enabled and a current printing status.
 
 ![Proposed printing view using simulated values](demo/printing.png)
 
@@ -63,7 +63,9 @@ With automatic locking enabled, continuous mode attempts the initial lock after 
 
 The default profiles require verified routing of the stock emergency action. Continuous mode also checks active-state validation. The overlay's exclusive grab covers the stock interface. See the [failure audit and test record](QUALIFICATION.md).
 
-For a specific printer, its owner can explicitly accept the overlay's two-second STOP as the stop control while locked. Set `allow_continuous_with_panel_stop` only on a continuous daemon profile with `stop_button` enabled, after on-device verification of the overlay STOP. This experimental option allows use before full active-state qualification. The firmware, touch calibration and overlay checks still apply. The standalone trials have no overlay STOP and retain their original checks.
+**The overlay STOP is available only while the display reports printing.** It remains available during PIN entry and while waiting for fingers to lift. Pause, idle, heating, cooling, completion, faults or loss of current data hide the button and cancel any unfinished hold. The screen stays locked on telemetry loss, even if the machine is still printing. Stock touchscreen controls remain suppressed during capture. The default cold-idle policy and standalone trials never show STOP.
+
+The experimental `allow_continuous_with_panel_stop` setting requires a continuous daemon profile with `stop_button` enabled and explicit owner acceptance. It permits operation before full active-state qualification. An earlier stationary trial cannot verify the new printing-only control. Leave this option disabled on unqualified machines. The firmware, touch calibration and overlay checks still apply.
 
 ## Read-only diagnosis
 
@@ -82,7 +84,7 @@ This checklist covers stock emergency routing. Keep a record of firmware version
 1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify that stock emergency controls remain reachable during capture. Record the original service state. Keep a trusted offline copy of this checkout for removal.
 2. Run `sudo sh scripts/install.sh` with **no arguments** for preflight only. Unlike diagnosis, this opens devices for capability queries. It checks slot support, one active 480×272 display, a compatible XR24 plane and DRM object access without grabbing or painting. If no free legacy overlay is available, a single free cursor plane above the primary must pass an atomic TEST_ONLY request with a private 480×272 framebuffer. This does not switch the visible image. An unsupported or denied GET_LEASE check stops preflight. The runtime repeats the check on its own display descriptor before grabbing. No eligible plane means this build is unsupported. Do not edit the vendor launcher or stop a printer service to obtain access.
 3. Only after preflight passes, `sudo sh scripts/install.sh --install` (standard) or `sudo sh scripts/install.sh --install-with-stop` (STOP preset) copies files to `/opt/qidi-child-lock`, `/usr/local/bin/qidi-child-lock`, `/etc/qidi-child-lock` and `/etc/systemd/system/qidi-child-lock.service`. It reloads systemd unit metadata. It refuses collisions and does not start or enable the service.
-4. The STOP installation already includes an unqualified profile. For the standard installation only, install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Use a fresh profile for 0.2.0a4. Unknown fields from earlier profiles cause validation to fail. Leave `emergency_route_verified` false unless physical evidence confirms that the lock preserves immediate access to the stock emergency controls. The observed Q2 fails this condition. Leave all other verification flags false and retain the cold-idle policy. Files must be root-owned and private.
+4. The STOP installation already includes an unqualified profile. For the standard installation only, install the unqualified profile once with `sudo install -m 0600 config/profile.example.json /etc/qidi-child-lock/profile.json`. Use a root editor to enter the exact `qd-q2-system` version. Use a fresh profile for 0.2.0a8. Unknown fields from earlier profiles cause validation to fail. Leave `emergency_route_verified` false unless physical evidence confirms that the lock preserves immediate access to the stock emergency controls. The observed Q2 fails this condition. Leave all other verification flags false and retain the cold-idle policy. Files must be root-owned and private.
 5. For the input-only proof, run `sudo qidi-child-lock poc`. The stock image remains visible. The grab lasts **at most ten seconds by design**, including preparation and drain. No autostart is involved. Keep hands away during transitions. Confirm a harmless test contact is suppressed, normal input resumes, and termination with Ctrl+C releases ownership. Verify on a benign screen that no residual action occurs. Confirm protocol B coordinates against known pixel positions, including edges and center. Record the measured affine `matrix` and only then set `input_verified` to true.
 6. Enter the candidate `plane` ID printed by preflight. Run `sudo qidi-child-lock display-test`. This separate bounded test displays the keypad and captures touches without accepting a PIN. Check visibility, colors, coverage, stock updates behind it and automatic restoration. On a supervised bench verify recovery on process death, including last-close behavior, before marking `overlay_verified` true. If cleanup, visibility or emergency access is uncertain, remove the extension.
 7. Set the PIN and start the service manually. Check manual lock, wrong PIN, clear, backspace, correct PIN, held touches, multiple contacts, SSH unlock, configuration failure, loss of telemetry and inactivity. Use synthetic data for hot and active transitions. Never initiate a real job to test these cases. Confirm stock screen controls and emergency access again after release.
@@ -116,12 +118,12 @@ sudo qidi-child-lock unlock
 sudo qidi-child-lock status
 ```
 
-Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Never put it on a command line. The display checks the fourth digit automatically. The backspace icon deletes one digit. **Сброс** resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
+Use an interactive terminal for `set-pin`. Enter four ASCII digits twice at the hidden prompts. There is no default PIN. Replacing the PIN ends an existing lock session. Never put it on a command line. The display checks the fourth digit automatically. The backspace icon deletes one digit. **Сброс** resets the entry. A normal unlock can report `draining` until every finger lifts. Verify `open` before using the stock panel. A refused lock returns a nonzero exit code. Check local telemetry, quiet time, PIN setup and the service log.
 
 | Command with sudo | Effect |
 |---|---|
-| `qidi-child-lock set-timeout 90` | Set inactivity in seconds, 1–86400. Default 60. |
-| `qidi-child-lock enable` | Enable inactivity locking after PIN setup. Default off. |
+| `qidi-child-lock set-timeout 90` | Set inactivity in seconds, 1–86400. Default 60. Keeps the current lock. |
+| `qidi-child-lock enable` | Enable inactivity locking after PIN setup. Default off. Keeps the current lock. |
 | `qidi-child-lock disable` | Turn off inactivity locking. Use `unlock` to release an existing lock explicitly. |
 | `systemctl enable qidi-child-lock.service` | Optional startup on boot, only after successful supervised tests. |
 | `systemctl disable --now qidi-child-lock.service` | Stop the extension and turn off boot startup. |
