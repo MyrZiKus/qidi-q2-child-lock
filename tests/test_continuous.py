@@ -1,5 +1,7 @@
 """Exercise the daemon manager with simulated hardware only."""
 
+import http.client
+import json
 import threading
 from unittest.mock import Mock
 
@@ -91,6 +93,35 @@ def test_startup_never_masks_a_known_fault_or_later_loss(continuous, sample):
     feed.poll()
     assert feed.current() is ui.Notice.FAULT
     feed.fetch = Mock(side_effect=ConnectionError)
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+
+
+@pytest.mark.parametrize("code", [500, 502, "truncated", "json"])
+def test_transient_boot_response_keeps_original_deadline(clock, monkeypatch, code):
+    factory = Mock()
+    monkeypatch.setattr(safety, "HTTPConnection", factory)
+    reply = factory.return_value.getresponse.return_value
+    reply.status = code if isinstance(code, int) else 200
+    reply.read.return_value = b'{"result":'
+    if code == "truncated":
+        reply.read.side_effect = http.client.IncompleteRead(b"part")
+    feed = status.Feed(clock=clock)
+    deadline = feed.startup_until
+    for now in (clock(), deadline - 0.1):
+        clock.return_value = now
+        feed.poll()
+        assert feed.current() is ui.Notice.STARTING
+    clock.return_value = deadline
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    reply.status = 200
+    reply.read.side_effect = None
+    reply.read.return_value = json.dumps(
+        {"result": {"eventtime": clock(), "status": {"webhooks": {"state": "shutdown"}}}}
+    ).encode()
+    feed.poll()
+    assert feed.current() is ui.Notice.FAULT
+    reply.status = 502
     feed.poll()
     assert feed.current() is ui.Notice.UNAVAILABLE
 

@@ -44,6 +44,7 @@ class JobView:
     nozzle: int
     bed: int
     chamber: int
+    job_id: int = 0
 
     def __post_init__(self):
         if self.state not in (
@@ -214,8 +215,12 @@ class Frame:
             self.tile("card" + str(i), x, cy)
             self.number(value, "temp", x + 68, cy + 11, center=True)
 
-    def keypad(self, job, stop, count, prompt):
+    def keypad(self, job, stop, count, prompt, feedback=None):
         self.tile("short-panel" if stop else "panel", 12, 102 if stop else 136)
+        if feedback and feedback.value:
+            # Keep the compact spacing and use the free area below the prompt.
+            self.tile("pin-" + feedback.name, 104, 221, center=True)
+            stop = StopState.READY
         if isinstance(job, JobView):
             top = 32 if stop else 42
             self.tile("compact-" + job.state, 104, top, center=True)
@@ -262,12 +267,15 @@ def render(
     checking=False,
     unlocked=False,
     stop=None,
+    feedback=None,
     hold=0,
     phase=0,
 ):
     frame = Frame()
     if not is_printing(job):
         stop = None
+    else:
+        feedback = None
     if keypad:
         if draining:
             prompt = "LIFT"
@@ -279,9 +287,11 @@ def render(
             prompt = stop.name
         else:
             prompt = "PIN"
-        frame.keypad(job, stop, count, prompt)
+        frame.keypad(job, stop, count, prompt, feedback)
     else:
         frame.status(job, stop, unlocked, phase)
+        if feedback and feedback.value:
+            frame.tile("feedback-" + feedback.name, 240, 250, center=True)
     if stop:
         frame.stop_control(stop, hold, keypad or unlocked)
     return bytes(frame.pixels)

@@ -314,6 +314,101 @@ def test_worker_rechecks_printing_after_scheduling(armed, clock, monkeypatch):
     armed.feed.current.return_value = ui.Notice.UNAVAILABLE
     armed.stop.worker.run()
     armed.stop.send.assert_not_called()
+    assert armed.stop.poll() is ui.StopState.READY
+
+
+@pytest.mark.parametrize("draining", [False, True])
+@pytest.mark.parametrize("ack", [True, False])
+def test_result_survives_shutdown_without_a_button(armed, clock, draining, ack):
+    m = armed
+    m.stop.send.return_value = ack
+    if draining:
+        m.unlock()
+        m.touch.clear.return_value = False
+    step(m, press())
+    wait(m, clock, 2)
+    m.stop.worker.join(1)
+    m.feed.current.return_value = ui.Notice.FAULT
+    step(m, UP)
+    plain = ui.render(job=ui.Notice.FAULT, keypad=draining, draining=draining)
+    result = ui.StopState.ACK if ack else ui.StopState.FAILED
+    assert m.stop_state is None
+    shown = m.overlay.paint.call_args.args[0]
+    assert shown != plain
+    assert shown == ui.render(
+        job=ui.Notice.FAULT, keypad=draining, draining=draining, feedback=result
+    )
+    step(m, press())
+    wait(m, clock, 3)
+    assert m.overlay.paint.call_args.args[0] == shown
+    m.stop.send.assert_called_once()
+    wait(m, clock, 2.25)
+    assert m.overlay.paint.call_args.args[0] == plain
+    assert m.stop.poll() is ui.StopState.READY
+
+
+def test_no_failed_result_on_next_print(armed, clock):
+    step(armed, press())
+    wait(armed, clock, 2)
+    armed.stop.worker.join(1)
+    step(armed, UP)
+    assert armed.stop_state is ui.StopState.FAILED
+    armed.feed.current.return_value = ui.Notice.FAULT
+    step(armed)
+    armed.feed.current.return_value = PRINTING
+    step(armed)
+    assert armed.stop_state is ui.StopState.READY
+
+
+@pytest.mark.parametrize("boundary", ["duration", "filename"])
+def test_result_cannot_cross_direct_print_change(armed, clock, sample, boundary):
+    s = sample["status"]
+    s["print_stats"].update(state="printing", filename="a.gcode", total_duration=120)
+    s["virtual_sdcard"].update(is_active=True, progress=0.1)
+    feed = status.Feed(fetch=lambda **_: dict(sample, eventtime=clock()), clock=clock)
+    armed.feed = feed
+    feed.poll()
+    step(armed)
+    step(armed, press())
+    wait(armed, clock, 2)
+    armed.stop.worker.join(1)
+    step(armed, UP)
+    assert armed.stop_state is ui.StopState.FAILED
+    s["print_stats"].update(
+        {"total_duration": 0} if boundary == "duration" else {"filename": "b.gcode"}
+    )
+    feed.poll()
+    step(armed)
+    assert armed.stop_state is ui.StopState.READY
+
+
+@pytest.mark.parametrize("next_job", [True, False])
+def test_late_ack_after_shutdown_is_scoped_to_the_request(armed, clock, next_job):
+    started, release = threading.Event(), threading.Event()
+
+    def send():
+        started.set()
+        return release.wait(2)
+
+    armed.stop.send = Mock(side_effect=send)
+    try:
+        step(armed, press())
+        wait(armed, clock, 2)
+        assert started.wait(1)
+        armed.feed.current.return_value = ui.Notice.FAULT
+        step(armed, UP)
+        assert armed.feedback is ui.StopState.SENDING and armed.stop_state is None
+        if next_job:
+            armed.feed.current.return_value = PRINTING
+            step(armed)
+    finally:
+        release.set()
+        armed.stop.worker.join(1)
+    step(armed)
+    if next_job:
+        assert armed.feedback is None and armed.stop_state is ui.StopState.READY
+    else:
+        assert armed.feedback is ui.StopState.ACK and armed.stop_state is None
 
 
 def test_stop_feedback_and_lift_prompt_are_both_visible():
