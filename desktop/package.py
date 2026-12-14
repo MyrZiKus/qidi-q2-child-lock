@@ -14,6 +14,8 @@ PUBLIC = (
     "CHANGELOG.md",
     "COMPATIBILITY.md",
     "RELEASING.md",
+    "SIGNING.md",
+    "signpath/artifact-configuration.xml",
     "INSTALL.md",
     "ARCHITECTURE.md",
     "QUALIFICATION.md",
@@ -28,6 +30,8 @@ PUBLIC = (
     "desktop/installer.py",
     "desktop/labels.py",
     "desktop/build_windows.py",
+    "desktop/child-lock.ico",
+    "desktop/child-lock.svg",
     "desktop/test_installer.py",
     "desktop/test_maintenance.py",
     "desktop/test_diagnostics.py",
@@ -85,7 +89,7 @@ def source_bytes(name):
     if p.resolve() != p or not p.is_file():
         raise ValueError(f"Untrusted path: {name}")
     data = p.read_bytes()
-    if p.suffix != ".png":
+    if p.suffix not in (".png", ".ico"):
         data = data.replace(b"\r\n", b"\n")
     if p.suffix == ".cmd":
         data = data.replace(b"\n", b"\r\n")

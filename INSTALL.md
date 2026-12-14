@@ -16,6 +16,8 @@ The optional button requests [Moonraker emergency stop](https://moonraker.readth
 
 ## Windows setup
 
+The Windows EXE is unsigned. Read the [Code signing policy](SIGNING.md) and [verify your download](RELEASING.md#verify-a-download). The installer shows the target and proposed changes before an operation. The initial focus is on **Cancel**. Closing this dialog or pressing Escape cancels the request.
+
 The standalone `QidiChildLock-<version>-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
 
 1. Use **RU** or **EN** at the top right to change setup text. Use **Q2 screen language** under the preview to change the simulated panel. Switch between **Printing** and **Keypad** offline. Confirming **Install** applies the displayed language and variant.

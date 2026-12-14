@@ -10,6 +10,26 @@ Linux assembles a source ZIP and tests its extracted contents. Windows validates
 
 Only a push of a matching version tag produces the `QidiChildLock-<version>` workflow artifact. Manual runs use `QidiChildLock-<version>-test-<ref>-<commit>`, even when run against a tag. The ref is sanitized and the commit is the first 12 hexadecimal characters of the Git SHA. Keep this name when sharing a test build. The five files inside use the same names in either case. Pull requests use a temporary source artifact for the Windows job. The workflow has read-only repository access. It never creates a tag, publishes a GitHub Release, signs the executable or connects to a printer.
 
+## Windows resources
+
+PyInstaller embeds the product and file version from `VERSION`. Each numeric component must fit in 16 bits. Version strings preserve prerelease suffixes. The fixed version uses `major.minor.patch.0` with the prerelease flag for a suffixed version. The build checks the finished PE resources before launching the hidden self-test.
+
+The checked-in [icon](desktop/child-lock.ico) is used by both the EXE and the Windows GUI. To redraw it, edit the [SVG source](desktop/child-lock.svg) and regenerate the ICO with ImageMagick 7 with RSVG support from the repository root.
+
+```sh
+magick -background none RSVG:desktop/child-lock.svg -define icon:auto-resize=256,128,64,48,32,24,16 desktop/child-lock.ico
+```
+
+## SignPath onboarding
+
+**Preparation only.** Follow the [Code signing policy](SIGNING.md). Include a link labelled **Code signing policy** to the tagged revision of `SIGNING.md` on each release page and state whether its EXE is signed.
+
+1. Review the [Foundation requirements](https://signpath.org/terms), project roles, dependency licenses and MFA. [Apply](https://signpath.org/apply) with links to the repository, published EXE, build run and policy. Only add the required provider attribution after approval.
+2. After approval, validate the [proposed artifact configuration](signpath/artifact-configuration.xml) in SignPath. It targets a GitHub Actions ZIP containing just the setup EXE at the root. Supply the required `version` from the tag-checked `VERSION` without the leading `v`.
+3. In a separate reviewed change, configure [GitHub origin verification](https://docs.signpath.io/trusted-build-systems/github) and a protected signing job for matching tag pushes only. Use GitHub-hosted runners and manual approval. Give neither pull requests nor manual builds access to signing credentials.
+4. Send the tested EXE from that run. Require a valid timestamped Authenticode signature and the expected publisher on the returned file. Recheck metadata and run the self-test. A failed signing check must stop publication.
+5. Compute the EXE checksum and rebuild `SHA256SUMS` **after** signing. Verify all five files again. Publish the exact checked files and record the run and signing request. Never reuse the unsigned checksum or substitute a local rebuild.
+
 ## Local build
 
 Run from the repository root. Start with an unused output directory. To retry, pass the same fresh `--out <directory>` to all three steps. If the two machines have separate checkouts, transfer the complete `source` directory under the selected output directory after Linux succeeds.

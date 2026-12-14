@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Proposed configuration for a GitHub Actions artifact containing only the setup EXE. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="QidiChildLock-${version}-Windows.exe"
+             original-filename="${file.name}"
+             product-name="QIDI Q2 Child Lock"
+             company-name="MyrZiKus and qidi-q2-child-lock contributors"
+             product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

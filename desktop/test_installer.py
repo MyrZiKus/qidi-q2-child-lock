@@ -343,6 +343,57 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
+def test_confirmation_buttons_and_long_address(monkeypatch):
+    import windows_setup as gui
+
+    root = gui.tk.Tk()
+    root.withdraw()
+
+    # Build the actual widgets without mapping a modal window on the developer's desktop.
+    def hidden(dialog, parent, title):
+        gui.tk.Toplevel.__init__(dialog, parent)
+        dialog.withdraw()
+        dialog.parent = parent
+        dialog.result = None
+        body = gui.tk.Frame(dialog)
+        dialog.body(body)
+        body.pack(padx=5, pady=5)
+        dialog.buttonbox()
+        dialog.update_idletasks()
+
+    monkeypatch.setattr(gui.simpledialog.Dialog, "__init__", hidden)
+    try:
+        wizard = gui.Wizard(root)
+        address = "u" * 32 + "@" + ".".join(["w" * 62] * 4) + ":65535"
+        for lang in (0, 1):
+            wizard.lang = lang
+            for approve in (False, True):
+                dialog = gui.Confirmation(
+                    root,
+                    wizard.t,
+                    "install",
+                    address,
+                    [
+                        (wizard.t("variant"), wizard.t("stop")),
+                        (wizard.t("screen_language"), "English"),
+                        (wizard.t("delay"), wizard.t("seconds").format(86400)),
+                        ("PIN", wizard.t("pin_later")),
+                    ],
+                    wizard.t("stop_note"),
+                )
+                assert dialog.winfo_reqwidth() <= 560 and dialog.winfo_reqheight() <= 622
+                cancel, install = dialog.initial_focus.master.winfo_children()
+                assert dialog.initial_focus is cancel
+                assert cancel["text"] == wizard.t("cancel")
+                assert install["text"] == wizard.t("install")
+                assert dialog.bind("<Escape>")
+                (install if approve else cancel).invoke()
+                assert bool(dialog.result) is approve
+    finally:
+        root.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
 def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
     import windows_setup as gui
 
@@ -362,8 +413,9 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
         wizard.fields["repeat"].set("0123")
         run = Mock(return_value="local mock")
         monkeypatch.setattr(installer, "run", run)
-        confirm = Mock(return_value=False)
-        monkeypatch.setattr(gui.messagebox, "askyesno", confirm)
+        confirm = Mock()
+        confirm.return_value.result = None
+        monkeypatch.setattr(gui, "Confirmation", confirm)
         for lang in (0, 1):
             for tab in ("connect", "options", "versions", "firmware", "report"):
                 wizard.choose(lang=lang, tab=tab, variant="stop", keypad=True)
@@ -379,12 +431,20 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
                 "prepare",
             ):
                 wizard.start(action)
+                _, _, operation, address, rows, note = confirm.call_args.args
+                assert operation == action and address == "mks@q2.local:22"
                 if action in ("install", "language"):
-                    assert "English" in confirm.call_args.args[1]
-                assert confirm.call_args.kwargs["default"] == "no"
-                assert "0123" not in str(confirm.call_args)
+                    assert (wizard.t("screen_language"), "English") in rows
+                if action == "install":
+                    assert note == wizard.t("stop_note")
+                    assert (wizard.t("delay"), wizard.t("seconds").format(60)) in rows
+                    assert ("PIN", wizard.t("pin_yes")) in rows
+                if action == "settings":
+                    assert (wizard.t("delay"), wizard.t("unchanged")) in rows
+                assert "0123" not in str(rows) and "example-password" not in str(rows)
+                assert wizard.fields["pin"].get() == "0123"
         run.assert_not_called()
-        confirm.return_value = True
+        confirm.return_value.result = True
         wizard.start("install")
         wizard.start("remove")
         until = time.monotonic() + 3
