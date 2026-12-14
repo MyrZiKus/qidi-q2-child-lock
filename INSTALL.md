@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The lock screen and its desktop preview are in Russian. The installer menus are in English. The 0.2.0a8 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The lock screen and its desktop preview are in Russian. The installer menus are in English. The 0.3.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -24,7 +24,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.2.0a8.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.2.0a8.zip` on macOS or `sha256sum qidi-q2-child-lock-0.2.0a8.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.3.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.3.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.3.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 

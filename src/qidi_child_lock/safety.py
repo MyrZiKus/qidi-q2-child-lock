@@ -54,9 +54,13 @@ def safe(result, now, previous):
 
 
 def snapshot(*, timeout=REQUEST_BUDGET):
+    return get_result(QUERY, timeout)
+
+
+def get_result(path, timeout):
     conn = HTTPConnection("127.0.0.1", 7125, timeout=timeout)
     try:
-        conn.request("GET", QUERY)
+        conn.request("GET", path)
         response = conn.getresponse()
         if response.status in (404, 503):
             raise ConnectionError("Printer status endpoint not ready")

@@ -11,6 +11,7 @@
 | 2026-12-12 to 2026-12-13 | Initial Q2 checks, firmware 01.01.02.01 | Early observations included passive PIN input, visible output and telemetry intervals near one second. Those checks did not exercise exclusive capture. |
 | 2026-12-13 | 0.2.0a7, physical Q2, [recorded in 9aeb463](https://github.com/MyrZiKus/qidi-q2-child-lock/commit/9aeb463) | The README reports supervised cold-idle capture, PIN release and overlay STOP, plus continuous service startup on a stationary printer. The record does not establish the exact installed revision or active-print behavior. |
 | 2026-12-14 | 0.2.0a8, WSL Linux, Python 3.12, simulated input, display and HTTP | Regression tests cover the PIN and STOP overlap, changes to auto-lock settings, live telemetry and feedback during draining, cancellation outside printing and fresh presses on resume. No printer connection, deployment or real STOP request. |
+| 2026-12-14 | 0.3.0, desktop replay and offline tests | Rendered 121 previously recorded samples in four layouts. Tested missing and delayed metadata, repeat jobs, pause, midnight rollover and malformed fields with synthetic inputs. No physical panel or live print validation of this build. |
 
 The printing-only STOP in 0.2.0a8 cannot be qualified by earlier cold-idle tests. During a pause or loss of telemetry the guard may still suppress stock input with no overlay STOP. The sections below preserve the scope of earlier checks.
 

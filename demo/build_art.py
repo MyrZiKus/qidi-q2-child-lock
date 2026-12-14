@@ -255,10 +255,49 @@ def readings():
         t.save("empty-" + name)
 
 
+def job_details():
+    for name in ("PRINTING", "PAUSED"):
+        t = Tile(324, 52)
+        t.rect(3, 5, 40, 40, 13, "#203044")
+        t.lock(23, 25, BLUE)
+        label = "Печать на паузе" if name == "PAUSED" else "Идёт печать"
+        t.label(label, 56, 14, 23, AMBER if name == "PAUSED" else TEXT, 750, "left")
+        t.save("title-" + name)
+    for name, label in (("left", "Осталось"), ("end", "Завершение"), ("layer", "Слой")):
+        t = Tile(132, 20)
+        t.label(label, 0, 10, 14, SUB, 550, "left")
+        t.save("metric-" + name)
+    t = Tile(72, 20, PANEL)
+    t.label("Осталось", 0, 10, 14, BLUE, 650, "left")
+    t.save("compact-left")
+    for i, label in enumerate(READINGS):
+        t = Tile(66, 20, PANEL)
+        t.label(label, 0, 10, 14, SUB, 600, "left")
+        t.save("sensor-" + str(i))
+
+    basic = "0123456789 /:—°Cчмин"
+    latin = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    russian = "".join(chr(i) for i in range(ord("А"), ord("я") + 1)) + "ёЁ"
+    for face, size, weight, color, bg, chars in [
+        ("detail", 14, 550, SUB, BG, latin + russian + basic + ".,-_+()[]!?%#=…"),
+        ("metric", 19, 700, TEXT, BG, basic),
+        ("left", 19, 700, BLUE, BG, basic),
+        ("heat", 18, 700, TEXT, PANEL, basic),
+        ("small", 14, 650, TEXT, PANEL, basic),
+    ]:
+        f = font(size, weight)
+        for ch in sorted(set(chars)):
+            a, _, b, _ = f.getbbox(ch, anchor="ls")
+            t = Tile(max(1, round((b - a) / S)), size + 6, bg)
+            t.pen.text((-a, (size + 1) * S), ch, font=f, fill=color, anchor="ls")
+            t.save(face + str(ord(ch)))
+
+
 def generate():
     keys()
     controls()
     readings()
+    job_details()
     # One indexed atlas keeps the offline installer small. Adjacent animation
     # frames compress well together. Restore flat colors exactly at tile edges.
     width = max(tile.width for tile in tiles.values())

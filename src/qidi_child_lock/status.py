@@ -3,13 +3,107 @@
 import math
 import threading
 import time
+from urllib.parse import quote
 
 from . import safety
-from .ui import JobView, Notice
+from .ui import Fault, JobView, Notice
 
 DISPLAY_TTL = 4.0
 INTERVAL = 1.0
 STARTUP_LIMIT = 60.0
+DISPLAY_QUERY = safety.QUERY + "&display_status=progress,message"
+
+
+def display_snapshot(*, timeout):
+    return safety.get_result(DISPLAY_QUERY, timeout)
+
+
+def metadata(filename):
+    return safety.get_result("/server/files/metadata?filename=" + quote(filename, safe=""), 2.5)
+
+
+def short_text(text):
+    if not isinstance(text, str):
+        return ""
+    return " ".join(text[:160].partition("\n")[0].split())
+
+
+def layer_number(n):
+    return n if type(n) is int and 1 <= n <= 99999 else None
+
+
+def object_data(obj):
+    return obj if isinstance(obj, dict) else {}
+
+
+class Estimates:
+    """Single metadata worker, independent of status requests and input leases."""
+
+    def __init__(self, fetch, clock):
+        self.fetch = fetch
+        self.clock = clock
+        self.worker = None
+        self.reset()
+
+    def reset(self):
+        self.key = None
+        self.duration = None
+        self.result = []
+        self.retry = 0
+
+    def current(self, status):
+        stats = status["print_stats"]
+        name = stats.get("filename")
+        if not isinstance(name, str) or not name or len(name) > 512:
+            self.reset()
+            return {}
+        size = status["virtual_sdcard"].get("file_size")
+        key = (name, size, stats.get("uid"), stats.get("plateindex"))
+        duration = stats.get("total_duration")
+        if not safety.number(duration) or not 0 <= duration < 1e9:
+            duration = None
+        if key != self.key or (
+            duration is not None and self.duration is not None and duration < self.duration
+        ):
+            self.reset()
+            self.key = key
+        if duration is not None:
+            self.duration = duration
+        if self.result:
+            return self.result[0]
+        if self.clock() < self.retry or (self.worker and self.worker.is_alive()):
+            return {}
+
+        # A late response can only write into its original job's mailbox.
+        mailbox = self.result
+
+        def read():
+            try:
+                data = self.fetch(name)
+                if data.get("filename") != name:
+                    return
+                if (
+                    type(size) is int
+                    and size > 0
+                    and (type(data.get("size")) is not int or data["size"] != size)
+                ):
+                    return
+                seconds = data.get("estimated_time")
+                details = {"layers": layer_number(data.get("layer_count"))}
+                if safety.number(seconds) and 0 < seconds <= 31 * 86400:
+                    details["seconds"] = seconds
+                if details["layers"] or "seconds" in details:
+                    mailbox.append(details)
+            except Exception:
+                pass  # The job remains visible without an estimate.
+
+        self.retry = self.clock() + 30
+        self.worker = threading.Thread(target=read, daemon=True)
+        try:
+            self.worker.start()
+        except RuntimeError:
+            self.worker = None
+        return {}
 
 
 def value(x, maximum):
@@ -18,12 +112,14 @@ def value(x, maximum):
     return x
 
 
-def view(status):
-    if status["webhooks"]["state"] != "ready":
-        return Notice.FAULT
-    state = status["print_stats"]["state"]
-    if state == "error":
-        return Notice.FAULT
+def view(status, estimates=None, wall=time.time):
+    stats = object_data(status.get("print_stats"))
+    state = stats.get("state")
+    if status["webhooks"]["state"] != "ready" or state == "error":
+        message = short_text(stats.get("message")) or short_text(
+            status["webhooks"].get("state_message")
+        )
+        return Fault(message) if message else Notice.FAULT
     heaters = [status[key] for key in safety.HEATERS]
     temps = [value(h["temperature"], 999) for h in heaters]
     targets = [value(h["target"], 999) for h in heaters]
@@ -50,19 +146,48 @@ def view(status):
     else:
         label = "BUSY"
     percent = 0
+    details = {}
     if label in ("PAUSED", "PRINTING"):
-        percent = round(value(sd["progress"], 1) * 100)
+        panel = object_data(status.get("display_status"))
+        progress = panel.get("progress")
+        if not safety.number(progress) or not 0 <= progress <= 1:
+            progress = value(sd["progress"], 1)
+        percent = round(progress * 100)
+        info = object_data(stats.get("info"))
+        meta = estimates.current(status) if estimates else {}
+        layer = layer_number(info.get("current_layer"))
+        layers = layer_number(info.get("total_layer")) or meta.get("layers")
+        if layer and layers and layer > layers:
+            layer = layers = None
+        filename = stats.get("filename")
+        details.update(
+            filename=short_text(filename.rsplit("/", 1)[-1]) if isinstance(filename, str) else "",
+            layer=layer,
+            layers=layers,
+        )
+        if label == "PAUSED":
+            details["message"] = short_text(stats.get("message")) or short_text(
+                panel.get("message")
+            )
+        if "seconds" in meta:
+            seconds = round(meta["seconds"] * (1 - progress), 3)
+            details["remaining"] = math.ceil(seconds / 60)
+            if label == "PRINTING":
+                details["finish"] = time.strftime("%H:%M", time.localtime(wall() + seconds))
     elif state == "complete":
         percent = 100
-    return JobView(label, percent, *map(round, temps))
+    return JobView(
+        label, percent, *map(round, temps), targets=tuple(map(round, targets)), **details
+    )
 
 
 class Feed:
     """One writer publishes immutable pairs. Readers never wait for the worker."""
 
-    def __init__(self, fetch=safety.snapshot, clock=time.monotonic):
+    def __init__(self, fetch=display_snapshot, clock=time.monotonic, *, fetch_metadata=metadata):
         self.fetch = fetch
         self.clock = clock
+        self.estimates = Estimates(fetch_metadata, clock)
         self.startup_until = clock() + STARTUP_LIMIT
         self.latest = (-math.inf, Notice.STARTING)
         self.stop = threading.Event()
@@ -92,6 +217,8 @@ class Feed:
                 raise ValueError("Stale status")
             if stamp <= self.latest[0]:
                 return
+            if stamp - self.latest[0] >= DISPLAY_TTL:
+                self.estimates.reset()
             status = result["status"]
             if (
                 self.latest[1] is Notice.STARTING
@@ -99,14 +226,19 @@ class Feed:
                 and status.get("print_stats", {}).get("state") != "error"
             ):
                 return
-            self.latest = (stamp, view(status))
+            display = view(status, self.estimates)
+            if not isinstance(display, JobView) or display.state not in ("PRINTING", "PAUSED"):
+                self.estimates.reset()
+            self.latest = (stamp, display)
         except OSError:
             # Only initial connection failures get a grace period. A loss
             # after the first reading must be visible immediately.
             if self.latest[1] is not Notice.STARTING:
                 self.latest = (self.latest[0], Notice.UNAVAILABLE)
+            self.estimates.reset()
         except Exception:
             self.latest = (self.latest[0], Notice.UNAVAILABLE)
+            self.estimates.reset()
 
     def _run(self):
         while not self.stop.is_set():

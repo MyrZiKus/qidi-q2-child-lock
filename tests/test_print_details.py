@@ -1,0 +1,153 @@
+"""Job metadata and screen tests. Never call a real printer."""
+
+import threading
+import time
+from unittest.mock import Mock
+
+import pytest
+
+from qidi_child_lock import safety, status, ui
+
+
+@pytest.fixture
+def job(sample):
+    s = sample["status"]
+    s["print_stats"].update(
+        state="printing",
+        filename="parts/Рама #1.gcode",
+        total_duration=120,
+        info=dict(current_layer=12, total_layer=120),
+    )
+    s["virtual_sdcard"].update(is_active=True, progress=0.1, file_size=450)
+    s["display_status"] = dict(progress=0.25)
+    s["extruder"].update(temperature=244.6, target=245)
+    return s
+
+
+def estimate(name):
+    return {"filename": name, "estimated_time": 3600, "size": 450, "layer_count": 123}
+
+
+def test_display_only_queries_and_encoded_name(monkeypatch, job):
+    request = Mock()
+    monkeypatch.setattr(safety, "get_result", request)
+    status.display_snapshot(timeout=2.5)
+    request.assert_called_once_with(safety.QUERY + "&display_status=progress,message", 2.5)
+    status.metadata("folder/a&b #1.gcode")
+    request.assert_called_with("/server/files/metadata?filename=folder%2Fa%26b%20%231.gcode", 2.5)
+    assert "display_status" not in safety.QUERY
+
+
+def test_progress_layers_temperatures_and_crossing_midnight(job, clock):
+    estimates = status.Estimates(estimate, clock)
+    assert status.view(job, estimates).remaining is None
+    estimates.worker.join(1)
+    now = time.mktime((2026, 12, 14, 23, 45, 0, 0, 0, -1))
+    view = status.view(job, estimates, lambda: now)
+    assert view.filename == "Рама #1.gcode"
+    assert (view.percent, view.remaining, view.finish) == (25, 45, "00:30")
+    assert (view.layer, view.layers) == (12, 120)
+    assert (view.nozzle, view.targets) == (245, (245, 0, 0))
+    job["print_stats"]["info"] = None
+    job["display_status"]["progress"] = 0
+    view = status.view(job, estimates)
+    assert view.layer is None and view.layers == 123 and view.remaining == 60
+    job["pause_resume"]["is_paused"] = True
+    job["display_status"]["message"] = "Проверьте филамент"
+    view = status.view(job, estimates)
+    assert view.state == "PAUSED" and not view.finish and view.remaining == 60
+    assert view.message == "Проверьте филамент"
+    job["webhooks"].update(state="shutdown", state_message="Heater error\nMore text")
+    assert status.view(job) == ui.Fault("Heater error")
+
+
+@pytest.mark.parametrize("progress", [None, float("nan"), -1, 1.5, True, "0.5"])
+def test_bad_panel_progress_falls_back_to_file_position(job, progress):
+    job["display_status"]["progress"] = progress
+    assert status.view(job).percent == 10
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"filename": "other.gcode"},
+        {"size": 451},
+        {"estimated_time": 0},
+        {"estimated_time": float("inf")},
+        {"estimated_time": True},
+        {"estimated_time": None},
+    ],
+)
+def test_missing_or_unrelated_estimate_never_hides_the_job(job, clock, change):
+    estimates = status.Estimates(lambda name: {**estimate(name), **change}, clock)
+    status.view(job, estimates)
+    estimates.worker.join(1)
+    view = status.view(job, estimates)
+    assert view.remaining is None and not view.finish and ui.is_printing(view)
+
+
+def test_late_metadata_cannot_follow_a_job_change(job, clock):
+    started, release = threading.Event(), threading.Event()
+
+    def blocked(name):
+        started.set()
+        release.wait(2)
+        return estimate(name)
+
+    estimates = status.Estimates(blocked, clock)
+    try:
+        assert status.view(job, estimates).remaining is None
+        assert started.wait(1)
+        job["print_stats"]["filename"] = "second.gcode"
+        assert status.view(job, estimates).remaining is None
+    finally:
+        release.set()
+        estimates.worker.join(1)
+    estimates.fetch = lambda name: dict(estimate(name), estimated_time=7200)
+    assert status.view(job, estimates).remaining is None
+    estimates.worker.join(1)
+    assert status.view(job, estimates).remaining == 90
+
+
+@pytest.mark.parametrize("boundary", ["complete", "duration", "gap"])
+def test_repeat_print_requeries_same_filename(job, clock, boundary):
+    read = Mock(side_effect=estimate)
+    feed = status.Feed(lambda **kw: dict(eventtime=clock(), status=job), clock, fetch_metadata=read)
+    feed.poll()
+    feed.estimates.worker.join(1)
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().remaining == 45 and read.call_count == 1
+    if boundary == "complete":
+        job["print_stats"]["state"] = "complete"
+        job["extruder"]["target"] = 0
+        job["virtual_sdcard"]["is_active"] = False
+        clock.return_value += 1
+        feed.poll()
+        assert feed.current().state == "COOLING"
+        job["print_stats"]["state"] = "printing"
+        job["virtual_sdcard"]["is_active"] = True
+    elif boundary == "duration":
+        job["print_stats"]["total_duration"] = 0
+    else:
+        clock.return_value += status.DISPLAY_TTL
+    read.side_effect = lambda name: dict(estimate(name), estimated_time=600)
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().remaining is None
+    feed.estimates.worker.join(1)
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().remaining == 8 and read.call_count == 2
+
+
+def test_long_text_and_missing_values_fit_panel(job):
+    job["print_stats"].update(filename="рамка😀" * 50, info=dict(current_layer=100, total_layer=5))
+    view = status.view(job)
+    assert view.layer is None and view.layers is None
+    for item in (view, ui.Fault("E" * 200)):
+        for keypad in (True, False):
+            image = ui.render(job=item, keypad=keypad, stop=ui.StopState.READY)
+            assert len(image) == 480 * 272 * 4
+    assert ui.duration(None) == "—"
+    assert ui.duration(154) == "2 ч 34 мин"
