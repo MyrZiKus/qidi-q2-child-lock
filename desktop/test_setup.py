@@ -221,7 +221,9 @@ def test_inactive_install_remove(tmp_path, variant):
     env = dict(os.environ, PATH=str(root / "bin") + ":/usr/bin:/bin", TRACE=str(trace))
     cmd = ["sh", "scripts/install.sh", variant]
     subprocess.run(cmd, check=True, env=env, cwd=root)
+    assert (root / "opt/qidi-child-lock/.managed").read_text().splitlines() == setup.MODULES
     assert subprocess.run(cmd, env=env, cwd=root).returncode != 0
+    subprocess.run(["sh", "scripts/install.sh", "--check-update"], check=True, env=env, cwd=root)
     assert "start" not in trace.read_text() and "enable" not in trace.read_text()
     assert (root / "opt/qidi-child-lock/qidi_child_lock/stop.py").is_file()
     profile = root / "etc/qidi-child-lock/profile.json"
@@ -229,6 +231,14 @@ def test_inactive_install_remove(tmp_path, variant):
     if profile.exists():
         p = json.loads(profile.read_text())
         assert p["stop_button"] and not any(v for k, v in p.items() if k.endswith("_verified"))
+    for name in (".previous.json", ".pending.json"):
+        (root / "opt/qidi-child-lock" / name).write_text("test")
+    marker = root / "opt/qidi-child-lock/.managed"
+    if variant == "--install":
+        marker.write_text("")  # original installations
+    else:
+        marker.write_text(marker.read_text().rstrip() + "\nnew_module\n")
+        (root / "opt/qidi-child-lock/qidi_child_lock/new_module.py").write_text("# managed")
     subprocess.run(["sh", "scripts/uninstall.sh"], check=True, env=env, cwd=root)
     assert not (root / "opt/qidi-child-lock").exists() and not profile.parent.exists()
     (root / "src/qidi_child_lock/stop.py").unlink()

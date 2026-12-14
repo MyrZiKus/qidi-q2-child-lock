@@ -13,6 +13,8 @@
 | 2026-12-14 | 0.2.0a8, WSL Linux, Python 3.12, simulated input, display and HTTP | Regression tests cover the PIN and STOP overlap, changes to auto-lock settings, live telemetry and feedback during draining, cancellation outside printing and fresh presses on resume. No printer connection, deployment or real STOP request. |
 | 2026-12-14 | 0.3.0, desktop replay and offline tests | Rendered 121 previously recorded samples in four layouts. Tested missing and delayed metadata, repeat jobs, pause, midnight rollover and malformed fields with synthetic inputs. No physical panel or live print validation of this build. |
 | 2026-12-14 | 0.4.0, Windows x64 and Linux offline tests | Checked Russian and English UI, native Tk with mocked confirmation, EXE startup, SSH negotiation against a local test fixture, inactive settings and error paths. No connection to a Q2 or physical hardware qualification. |
+| 2026-12-14 | 0.5.0, simulated Linux installation | Updated files from `7c0ba9a` and restored all 16 program files with configuration unchanged. Exercised damaged backups, write and reload failures, and interrupted replacement on a temporary filesystem. Hardware checks and service control were simulated. No firmware changes or physical Q2 trials. |
+| 2026-12-14 | 0.5.0, rollback regression fixtures | Verified exact profile and configuration recovery after late failures and interruptions, changes to the managed module list, preservation of a changed PIN across rollback, and refusal to toggle back to the newer version. |
 
 The printing-only STOP in 0.2.0a8 cannot be qualified by earlier cold-idle tests. During a pause or loss of telemetry the guard may still suppress stock input with no overlay STOP. The sections below preserve the scope of earlier checks.
 
