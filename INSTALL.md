@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The [current package](VERSION) includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+Windows setup, the console menu, help, diagnostics and the Q2 screen support Russian and English. Type `ru` or `en` at the console menu to switch languages. The screen defaults to Russian independently of the desktop interface. The [current package](VERSION) includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -18,12 +18,16 @@ The optional button requests [Moonraker emergency stop](https://moonraker.readth
 
 The standalone `QidiChildLock-<version>-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
 
-1. Select **RU** or **EN**. Choose a screen and switch between **Printing** and **Keypad** offline. The variant selection affects new installations only.
+1. Use **RU** or **EN** at the top right to change setup text. Use **Q2 screen language** under the preview to change the simulated panel. Switch between **Printing** and **Keypad** offline. Confirming **Install** applies the displayed language and variant.
 2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent or standard key files in `~/.ssh`. Use the agent for encrypted keys. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
 3. Use **Printer details** to inspect the system. The GUI checks the user's SSH `known_hosts` file. For a new host, compare the SHA-256 fingerprint with a trusted source before accepting it for this window. A key mismatch blocks the connection. The GUI never writes host keys to disk.
 4. On a supervised, cold, idle printer with remote starts prevented, select **Check compatibility**. Review the report. Preflight cannot verify physical visibility, calibration or emergency access.
 5. Reenter any passwords on **Connection**. In **Settings**, optionally enter four digits twice and choose a timeout from 1 to 86,400 seconds. **Install** repeats preflight and refuses existing installations. The new service stays inactive and disabled. Auto-lock stays off. Complete the [hardware checklist](README.md#physical-qualification-checklist) separately with owner approval before any activation.
 6. **Apply to existing installation** changes settings on a compatible managed installation with an inactive, disabled service. Blank PIN fields preserve the previous verifier. This operation preserves the auto-lock setting and screen variant. **Remove** stops the service and deletes the profile and PIN after confirmation. The same cold-idle requirements apply to both actions.
+
+To change just the screen language, select **Set language on Q2**. Use a supervised cold, idle printer with remote starts prevented, the service stopped and automatic startup disabled. Confirm the hostname and language. This preserves the PIN, timeout, auto-lock setting, calibration and STOP variant. The service stays off. The selected language takes effect on the next start. **Apply to existing installation** only changes PIN and delay.
+
+Older versions use Russian. Update Child Lock before changing the language. A rollback to a Russian-only version keeps the preference for a later upgrade. An invalid language preference falls back to Russian and is flagged in **Printer details**.
 
 Leave the delay empty to keep the current value when changing only the PIN. A fresh installation defaults to 60 seconds. Leave both PIN fields empty to change only the delay.
 
@@ -52,7 +56,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 
 ## 2. Try the offline preview
 
-Choose **1**. Answer **y** for a simulated STOP or press Enter for the standard version. Tap the small lock to create a temporary four-digit PIN. Tap it again to unlock. Try the printing, paused, missing-data and fault scenes. Close the window to discard the demo PIN. Nothing is sent to the printer.
+Choose **1**, then enter `ru` or `en` for the screen. Answer **y** for a simulated STOP or press Enter for the standard version. Tap the small lock to create a temporary four-digit PIN. Tap it again to unlock. Try the printing, paused, missing-data and fault scenes. Close the window to discard the demo PIN. Nothing is sent to the printer.
 
 ## 3. Connect only to your own Q2
 
@@ -68,6 +72,7 @@ Remote actions require SSH and sudo on the Q2. OpenSSH may prompt twice for logi
 | 5 · Remove | Delete the managed installation, PIN verifier, profile and local backups. |
 | 6 · Update | Back up and replace the installed program with this package. |
 | 7 · Roll back | Restore the previous program or recover an incomplete replacement. |
+| 8 · Screen language | Set the Q2 screen language after confirmation. Requires an inactive, disabled service. |
 
 Prevent remote starts before checking, installing, updating, rolling back or removing. These actions require explicit confirmation in the launcher. They reject active printing, pauses, stale status, active heater targets and temperatures at or above 40 °C. Wait for the printer to reach Idle. Never force it into this state or change printer thresholds. No launcher starts a print, writes firmware or enables the service.
 
@@ -76,7 +81,8 @@ Prevent remote starts before checking, installing, updating, rolling back or rem
 Run from the extracted folder. Substitute your own Q2 address for `q2.local`. Windows users can substitute `python` or `py -3` for `python3`. The OS launchers accept the same arguments following the script name.
 
 ```sh
-python3 desktop/setup_q2.py preview --with-stop
+python3 desktop/setup_q2.py --language en --help
+python3 desktop/setup_q2.py preview --with-stop --language en --screen-language en
 python3 desktop/setup_q2.py diagnose --host q2.local
 python3 desktop/setup_q2.py check --host q2.local
 ```
@@ -85,8 +91,10 @@ Choose **one** installation command after the checks pass.
 
 ```sh
 python3 desktop/setup_q2.py install --host q2.local
-python3 desktop/setup_q2.py install --host q2.local --with-stop
+python3 desktop/setup_q2.py install --host q2.local --with-stop --screen-language en
 ```
+
+To change the language on an existing installation, run `python3 desktop/setup_q2.py language --host q2.local --screen-language en` under the same conditions as **Set language on Q2** above. Confirm with `LANGUAGE`.
 
 The standard install leaves the profile absent. The STOP install places an **unqualified** preset in `/etc/qidi-child-lock/profile.json`. Both omit the PIN and leave the unit inactive and disabled. A successful installation says nothing about display visibility, physical STOP delivery or input calibration. Do not copy qualification flags from another printer. Read [hardware checks](README.md#physical-qualification-checklist) before doing any further work. Never test a stop on an active print.
 
@@ -103,7 +111,7 @@ Hold one finger inside the button until the ring fills. Releasing early, leaving
 
 ## Diagnostic report
 
-Select **Printer details** on Windows. The **Report** tab shows the result in Russian or English. Changing the language redraws the same result without reconnecting. Use **Save report** to write just the report to a UTF-8 text file. The console command `diagnose` prints the English report. SSH prompts and terminal banners may contain identifying information, so share only the report itself.
+Select **Printer details** on Windows. The **Report** tab shows the result in Russian or English. Changing the language redraws the same result without reconnecting. Use **Save report** to write just the report to a UTF-8 text file. For Russian diagnostics use `python3 desktop/setup_q2.py diagnose --host q2.local --language ru`. The console defaults to English. SSH prompts and terminal banners may contain identifying information, so share only the report itself.
 
 After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mismatch requires fresh hardware checks. An unchanged version cannot rule out driver or client changes. The report accepts package versions with revision suffixes and hides address-like values. It omits usernames, SSH fingerprints, credentials, PIN data, job names and raw device strings.
 
@@ -125,13 +133,13 @@ The Windows wizard offers an optional preparation step for a managed installatio
 3. Setup verifies that the encrypted file can be read back before requesting any service changes over the same SSH connection. The Q2 checks the saved preferences and environment again, checks for cold idle, stops and disables Child Lock, resets any existing profile to an unverified preset and checks that the stock client is running. It leaves the installed PIN and delay untouched.
 4. Verify the stock panel image and touch response in person. If access or completion is uncertain, stop here and inspect the printer. An interrupted operation could leave the guard disabled. Keep supervising the printer.
 
-The encrypted file uses scrypt and AES-256-GCM on the computer. It includes the delay, screen choice, previous auto-lock preference and a limited environment summary. It excludes the PIN, verifier, SSH identity, credentials, calibration and hardware approvals. The passphrase stays on the computer. This is separate from the diagnostic text report and from the program backup stored on the Q2.
+The encrypted file uses scrypt and AES-256-GCM on the computer. It includes the delay, screen language and variant, previous auto-lock preference and a limited environment summary. It excludes the PIN, verifier, SSH identity, credentials, calibration and hardware approvals. The passphrase stays on the computer. This is separate from the diagnostic text report and from the program backup stored on the Q2.
 
 ### After the printer restarts
 
 Run **Printer details** again. Choose **Compare backup** in the report to compare firmware, numeric kernel and Python versions, architecture, Goodix detection and display geometry. The comparison uses the report currently displayed. Choose the correct printer's file because the backup has no device identifier. Matching entries cannot establish that drivers, the stock client or emergency access are unchanged.
 
-If the installation survived, inspect its settings and leave it disabled until the [hardware checklist](README.md#physical-qualification-checklist) is complete. Investigate partial installations before making changes. For a clean reinstall, **Versions → Q2 firmware → Load preferences** fills the delay and screen choice locally. Supply a new PIN, check compatibility and confirm installation separately. The saved auto-lock preference is informational. Activation and auto-lock require separate deliberate steps.
+If the installation survived, inspect its settings and leave it disabled until the [hardware checklist](README.md#physical-qualification-checklist) is complete. Investigate partial installations before making changes. For a clean reinstall, **Versions → Q2 firmware → Load preferences** fills the delay, language and screen variant locally. Backups without a language field use Russian. Load backups containing the English preference with 0.6.0 or later. Supply a new PIN, check compatibility and confirm installation separately. The saved auto-lock preference is informational. Activation and auto-lock require separate deliberate steps.
 
 ## Update and rollback
 

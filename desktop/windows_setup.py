@@ -13,6 +13,8 @@ import recovery
 from labels import TEXT
 from setup_q2 import ROOT
 
+from qidi_child_lock import ui
+
 DARK = "#101824"
 PANEL = "#223245"
 BLUE = "#1263db"
@@ -20,6 +22,35 @@ INK = "#16283e"
 GRAY = "#50657d"
 LIGHT = "#e9f1fb"
 WHITE = "#ffffff"
+SCREEN_NAMES = {"ru": "Русский", "en": "English"}
+
+
+def preview(screen, variant, keypad):
+    """Render the same pixels as the Q2. Tk accepts a binary RGB PPM."""
+    job = ui.JobView(
+        "PRINTING",
+        62,
+        244,
+        75,
+        37,
+        targets=(245, 75, 40),
+        filename="Подставка для колонки.gcode",
+        layer=186,
+        layers=300,
+        remaining=154,
+        finish="21:45",
+    )
+    pixels = ui.render(
+        2 if keypad else 0,
+        job=job,
+        keypad=keypad,
+        language=screen,
+        stop=ui.StopState.READY if variant == "stop" else None,
+    )
+    rgb = bytearray(ui.W * ui.H * 3)
+    for channel in range(3):
+        rgb[channel::3] = pixels[2 - channel :: 4]
+    return tk.PhotoImage(data=f"P6\n{ui.W} {ui.H}\n255\n".encode() + rgb, format="PPM")
 
 
 class Wizard:
@@ -31,6 +62,7 @@ class Wizard:
         root.configure(bg=WHITE)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.lang = 0
+        self.screen = "ru"
         self.tab = "connect"
         self.variant = "standard"
         self.from_copy = False
@@ -54,14 +86,7 @@ class Wizard:
         self.result = "empty"
         self.detail = ""
         self.last = ""
-        self.art = {
-            (variant, keypad): tk.PhotoImage(file=str(ROOT / "demo" / (file + ".png")))
-            for variant, files in [
-                ("standard", ("printing", "keypad")),
-                ("stop", ("stop", "stop-keypad")),
-            ]
-            for keypad, file in enumerate(files)
-        }
+        self.art = {}
         self.draw()
 
     def t(self, key):
@@ -164,25 +189,52 @@ class Wizard:
                 32,
             )
         tk.Frame(left, bg="#35475b").place(x=27, y=135, width=482, height=274)
-        tk.Label(left, image=self.art[self.variant, self.keypad], bd=0, highlightthickness=0).place(
+        image = self.screen, self.variant, self.keypad
+        if image not in self.art:
+            self.art[image] = preview(*image)
+        tk.Label(left, image=self.art[image], bd=0, highlightthickness=0).place(
             x=28, y=136, width=480, height=272
         )
-        label(left, self.t("variant"), 28, 433, 244, 16, WHITE, True)
-        label(left, "●  " + self.t("offline"), 346, 435, 170, 13, "#8dc8ef")
+        label(left, self.t("screen_language"), 28, 427, 139, 14, WHITE, True)
+        for i, (code, name) in enumerate(SCREEN_NAMES.items()):
+            button(
+                left,
+                name,
+                170 + i * 80,
+                419,
+                77,
+                lambda v=code: self.choose(screen=v),
+                BLUE if self.screen == code else PANEL,
+                WHITE,
+                35,
+            )
+        button(
+            left,
+            self.t("language"),
+            340,
+            419,
+            168,
+            lambda: self.start("language"),
+            PANEL,
+            WHITE,
+            35,
+        )
+        label(left, self.t("variant"), 28, 470, 244, 16, WHITE, True)
+        label(left, "●  " + self.t("offline"), 346, 472, 170, 13, "#8dc8ef")
         for i, key in enumerate(("standard", "stop")):
             chosen = self.variant == key
             button(
                 left,
                 ("✓   " if chosen else "") + self.t(key),
                 28 + i * 244,
-                466,
+                500,
                 236,
                 lambda v=key: self.choose(variant=v),
                 BLUE if chosen else PANEL,
                 WHITE,
                 42,
             )
-        label(left, self.t(self.variant + "_note"), 28, 527, 476, 15, "#c8d8ec")
+        label(left, self.t(self.variant + "_note"), 28, 553, 476, 15, "#c8d8ec")
 
         r = self.root
         label(r, self.t("title"), 566, 25, 280, 27, INK, True)
@@ -425,7 +477,10 @@ class Wizard:
             self.fields["pin"].set("")
             self.fields["repeat"].set("")
             self.choose(
-                tab="options", variant="stop" if data["stop"] else "standard", from_copy=True
+                tab="options",
+                variant="stop" if data["stop"] else "standard",
+                screen=data.get("language", "ru"),
+                from_copy=True,
             )
             state = "enabled" if data["auto"] else "disabled"
             text = (
@@ -460,6 +515,8 @@ class Wizard:
             lines = [f"{user}@{host}:{port}", self.t(action + "_question")]
             if action == "install":
                 lines.extend([self.t(self.variant), self.t(self.variant + "_note")])
+            if action in ("install", "language"):
+                lines.append(f"{self.t('screen_language')}    {SCREEN_NAMES[self.screen]}")
             if settings:
                 lines.append(
                     f"{self.t('timeout')}    {settings['timeout'] or self.t('unchanged')}   ·   "
@@ -483,7 +540,10 @@ class Wizard:
         self.fields["password"].set("")
         self.fields["sudo"].set("")
         self.choose(tab="report", last=action, busy=True, result="busy", detail="")
-        threading.Thread(target=self.worker, args=args, daemon=True).start()
+        screen = self.screen if action in ("install", "language") else None
+        threading.Thread(
+            target=self.worker, args=args, kwargs={"screen": screen}, daemon=True
+        ).start()
         self.root.after(70, self.poll)
 
     def trust(self, name, algorithm, fingerprint):
@@ -491,9 +551,9 @@ class Wizard:
         self.messages.put(("trust", (name, algorithm, fingerprint, answer)))
         return answer.get()
 
-    def worker(self, action, *args):
+    def worker(self, action, *args, screen=None):
         try:
-            log = installer.run(self.keys, self.trust, action, *args)
+            log = installer.run(self.keys, self.trust, action, *args, screen=screen)
             self.messages.put((action + "_ok", log))
         except installer.Problem as error:
             key = str(error)
@@ -562,7 +622,13 @@ def main():
         wizard = Wizard(root)
         for language in (0, 1):
             for tab in ("connect", "options", "versions", "firmware", "report"):
-                wizard.choose(lang=language, tab=tab, variant="stop", keypad=True)
+                wizard.choose(
+                    lang=language,
+                    screen=("en", "ru")[language],
+                    tab=tab,
+                    variant="stop",
+                    keypad=True,
+                )
                 root.update_idletasks()
         root.destroy()
         return

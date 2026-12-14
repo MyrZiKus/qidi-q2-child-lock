@@ -97,7 +97,35 @@ def save_settings(config, settings):
     print("Settings verified.")
 
 
-def execute(action, variant, root, settings=None, *, stream=False):
+def save_language(root, screen):
+    sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+    import maintenance as m
+
+    from qidi_child_lock import language
+
+    if screen not in language.SUPPORTED:
+        raise ValueError("Invalid screen language")
+    require_inactive()
+    m.directories()
+    with m.panel_lock():
+        pending = m.APP / ".pending.json"
+        if pending.exists() or pending.is_symlink():
+            raise ValueError(m.RECOVERY)
+        name = m.PREFIX + "language.py"
+        files = m.installed(m.layout(root))
+        if files.get(name) != (root / name).read_text(encoding="utf-8"):
+            raise ValueError("Screen language requires an update")
+        path = language.path()
+        if path.exists() or path.is_symlink():
+            m.trusted(path, private=True)
+        require_inactive()
+        m.atomic_write(path, json.dumps({"language": screen}) + "\n", 0o600)
+        if json.loads(m.read_file(path, private=True)) != {"language": screen}:
+            raise ValueError("Language verification failed")
+    print("Screen language saved.", screen)
+
+
+def execute(action, variant, root, settings=None, *, stream=False, screen=None, lang="en"):
     commands = {
         "diagnose": None,
         "check": ["scripts/install.sh"],
@@ -107,6 +135,7 @@ def execute(action, variant, root, settings=None, *, stream=False):
         ],
         "remove": ["scripts/uninstall.sh"],
         "settings": None,
+        "language": None,
         "update": None,
         "rollback": None,
         "snapshot": None,
@@ -114,6 +143,10 @@ def execute(action, variant, root, settings=None, *, stream=False):
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
+    if lang not in ("ru", "en") or (screen is not None and action not in ("install", "language")):
+        raise ValueError("Invalid language request")
+    if (screen is not None or action == "language") and screen not in ("ru", "en"):
+        raise ValueError("Invalid screen language")
     if action == "settings" and settings is None:
         raise ValueError("Missing settings")
     if action in ("snapshot", "prepare"):
@@ -136,7 +169,11 @@ def execute(action, variant, root, settings=None, *, stream=False):
         import inspection
 
         report = inspection.collect(root)
-        print(diagnostics.PREFIX + json.dumps(report) if stream else diagnostics.render(report, 1))
+        print(
+            diagnostics.PREFIX + json.dumps(report)
+            if stream
+            else diagnostics.render(report, int(lang == "en"))
+        )
         return
     if platform.machine() != "aarch64":
         raise ValueError("Requires Q2 ARM64")
@@ -146,6 +183,9 @@ def execute(action, variant, root, settings=None, *, stream=False):
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
     check_idle()
+    if action == "language":
+        save_language(root, screen)
+        return
     if action in ("snapshot", "prepare"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import firmware
@@ -191,10 +231,30 @@ def execute(action, variant, root, settings=None, *, stream=False):
         )
     if settings is not None:
         save_settings(config, settings)
+    if screen is not None:
+        save_language(root, screen)
+
+
+def options(args):
+    result = {}
+    for token in args:
+        name, sep, value = token.partition("=")
+        if not sep or name not in ("screen", "lang") or value not in ("ru", "en") or name in result:
+            raise ValueError("Invalid language request")
+        result[name] = value
+    return result
 
 
 def execute_locked(
-    action, variant, root, settings, *, stream, lock_path=Path("/run/qidi-child-lock-setup.lock")
+    action,
+    variant,
+    root,
+    settings,
+    *,
+    stream,
+    lock_path=Path("/run/qidi-child-lock-setup.lock"),
+    screen=None,
+    lang="en",
 ):
     # Even the first diagnostic after boot must serialize with replacements.
     import fcntl
@@ -205,7 +265,7 @@ def execute_locked(
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Setup already running") from None
-        execute(action, variant, root, settings, stream=stream)
+        execute(action, variant, root, settings, stream=stream, screen=screen, lang=lang)
     finally:
         os.close(fd)
 
@@ -217,14 +277,16 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(prefix="q2-guard-", dir="/tmp") as tmp:
             directory = Path(tmp).resolve()
             settings = None
-            if sys.argv[4:] == ["stream"]:
+            stream = sys.argv[4:5] == ["stream"]
+            languages = options(sys.argv[5:] if stream else sys.argv[4:])
+            if stream:
                 print("Q2-READY", flush=True)
                 settings = json.loads(sys.stdin.buffer.readline(2048))
             unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
             execute_locked(
-                sys.argv[2], sys.argv[3], directory, settings, stream=sys.argv[4:] == ["stream"]
+                sys.argv[2], sys.argv[3], directory, settings, stream=stream, **languages
             )
-            if sys.argv[4:] == ["stream"]:
+            if stream:
                 print("Q2-DONE", flush=True)
     except (
         OSError,

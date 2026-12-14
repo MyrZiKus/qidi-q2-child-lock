@@ -158,11 +158,16 @@ PALETTE = zlib.decompress(base64.b64decode(art.PALETTE))
 PROGRESS = {"PRINTING", "PAUSED", "FINISHED"}
 
 
-def duration(minutes):
+def duration(minutes, language="ru", *, compact=False):
     if minutes is None:
         return "—"
     hours, minutes = divmod(minutes, 60)
-    return f"{hours} ч {minutes:02} мин" if hours else f"{minutes} мин"
+    hour, minute = ("h", "min") if language == "en" else ("ч", "мин")
+    if not hours:
+        return f"{minutes} {minute}"
+    # Three-digit hours need tighter spacing in the 84 px keypad column.
+    gap = "" if compact and hours >= 100 else " "
+    return f"{hours}{gap}{hour} {minutes:02}{gap}{minute}"
 
 
 def temperature(job, i, value):
@@ -182,10 +187,13 @@ def bitmap(name):
 
 
 class Frame:
-    def __init__(self):
+    def __init__(self, language="ru"):
+        self.language = "en" if language == "en" else "ru"
         self.pixels = bytearray(struct.pack("<I", BG) * (W * H))
 
     def tile(self, name, x, cy, *, center=False):
+        if self.language == "en" and "en-" + name in art.TILES:
+            name = "en-" + name
         width, height, _ = art.TILES[name]
         if center:
             x -= width // 2
@@ -243,7 +251,7 @@ class Frame:
         self.progress(job, 26, 72, 428, 5)
         layer = f"{job.layer or '—'} / {job.layers or '—'}"
         for x, name, value in (
-            (26, "left", duration(job.remaining)),
+            (26, "left", duration(job.remaining, self.language)),
             (178, "end", job.finish or "—"),
             (330, "layer", layer),
         ):
@@ -317,7 +325,8 @@ class Frame:
                 self.bar(29, top + 23, 150, 1, 0x344256)
             if job.state in ("PRINTING", "PAUSED"):
                 self.tile("compact-left", 26, top + 39)
-                self.text(duration(job.remaining), 98, top + 39, 84, "small", "right")
+                remaining = duration(job.remaining, self.language, compact=True)
+                self.text(remaining, 98, top + 39, 84, "small", "right")
             for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
                 cy = top + (59 + 20 * i if stop else 66 + 24 * i)
                 self.tile("sensor-" + str(i), 26, cy)
@@ -362,8 +371,9 @@ def render(
     feedback=None,
     hold=0,
     phase=0,
+    language="ru",
 ):
-    frame = Frame()
+    frame = Frame(language)
     if not is_printing(job):
         stop = None
     else:

@@ -3,6 +3,7 @@ art
 cli
 config
 display
+language
 manager
 owner
 panel

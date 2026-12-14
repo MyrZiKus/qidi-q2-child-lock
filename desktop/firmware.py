@@ -41,6 +41,8 @@ def snapshot(root):
             timeout=settings["timeout"],
             stop=stop,
             auto=settings["auto"],
+            # Keep Russian backups readable by 0.5.0, which had no language field.
+            **({"language": "en"} if report["language"] == "en" else {}),
             **{k: report[k] for k in recovery.ENVIRONMENT},
         )
     )

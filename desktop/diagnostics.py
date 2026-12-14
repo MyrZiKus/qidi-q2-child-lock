@@ -10,6 +10,7 @@ PREFIX = "Q2-REPORT "
 FIELDS = {
     "firmware": ("Прошивка Q2", "Q2 firmware"),
     "expected": ("Версия в профиле", "Profile firmware"),
+    "language": ("Язык экрана Q2", "Q2 screen language"),
     "profile": ("Профиль", "Profile"),
     "files": ("Файлы локера", "Program files"),
     "settings": ("Настройки", "Settings"),
@@ -28,6 +29,10 @@ FIELDS = {
 }
 VALUES = {
     "unknown": ("неизвестно", "unknown"),
+    "ru": ("русский", "Russian"),
+    "en": ("английский", "English"),
+    "legacy_ru": ("русский (старая версия)", "Russian (legacy version)"),
+    "fallback": ("неизвестный язык, выбран русский", "invalid setting, using Russian"),
     "absent": ("нет", "absent"),
     "partial": ("неполная установка", "incomplete installation"),
     "unsafe": ("проверка не пройдена", "check failed"),
@@ -50,6 +55,7 @@ VALUES = {
 UNITS = ("active", "inactive", "failed", "absent")
 OPTIONS = {
     "files": ("absent", "partial", "unsafe", "same", "other"),
+    "language": ("absent", "ru", "en", "legacy_ru", "fallback"),
     "profile": ("absent", "unsafe", "mismatch", "unverified", "qualifying", "matched"),
     "startup": ("absent", "enabled", "disabled"),
     "arch": ("aarch64", "unsupported"),

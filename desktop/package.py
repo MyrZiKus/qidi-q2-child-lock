@@ -40,6 +40,7 @@ PUBLIC = (
     "desktop/test_setup.py",
     "demo/preview.pyw",
     "demo/windows-setup.png",
+    "demo/windows-setup-en.png",
     "demo/Manrope-OFL.txt",
     "demo/build_art.py",
     "demo/idle.png",
@@ -49,6 +50,10 @@ PUBLIC = (
     "demo/stop.png",
     "demo/stop-hold.png",
     "demo/stop-keypad.png",
+    *(
+        f"demo/{name}-en.png"
+        for name in ("printing", "idle", "finished", "keypad", "stop", "stop-hold", "stop-keypad")
+    ),
     "pyproject.toml",
     *FILES,
     *(
@@ -61,6 +66,7 @@ PUBLIC = (
             "test_cursor.py",
             "test_demo.py",
             "test_guard.py",
+            "test_languages.py",
             "test_linux.py",
             "test_manager.py",
             "test_owner.py",

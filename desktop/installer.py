@@ -20,7 +20,17 @@ sys.path.insert(0, str(setup_q2.ROOT / "src"))
 from qidi_child_lock import config  # noqa: E402
 
 VERSION = setup_q2.VERSION
-ACTIONS = ("diagnose", "check", "install", "settings", "remove", "update", "rollback", "prepare")
+ACTIONS = (
+    "diagnose",
+    "check",
+    "install",
+    "settings",
+    "language",
+    "remove",
+    "update",
+    "rollback",
+    "prepare",
+)
 
 
 class Problem(Exception):
@@ -84,6 +94,7 @@ def failure(log):
         ("Previous files restored", "restored"),
         ("Recovery required", "recovery"),
         ("Installed, inactive", "partial"),
+        ("Screen language requires an update", "language_update"),
         ("Ineligible printer state", "cold"),
         ("No current Moonraker", "cold"),
         ("Already exists", "exists"),
@@ -118,11 +129,14 @@ def summarize(log):
     return "\n".join(rows[:15])
 
 
-def exchange(channel, action, variant, settings, sudo_password):
+def exchange(channel, action, variant, settings, sudo_password, *, screen=None):
     if action not in (*ACTIONS, "snapshot") or variant not in ("standard", "stop"):
         raise Problem("remote")
     if (action in ("settings", "install", "prepare")) != (settings is not None):
         raise Problem("remote")
+    if screen is not None or action == "language":
+        if action not in ("language", "install") or screen not in ("ru", "en"):
+            raise Problem("remote")
     if action == "prepare":
         recovery.validate(settings)
     elif settings is not None:
@@ -152,6 +166,7 @@ def exchange(channel, action, variant, settings, sudo_password):
             action,
             variant,
             "stream",
+            *([] if screen is None else ["screen=" + screen]),
         ]
     )
     channel.settimeout(15)
@@ -235,7 +250,21 @@ def prepare(request, backup):
     return request("prepare", data)
 
 
-def run(keys, confirm, action, host, user, port, password, sudo, variant, settings, backup=None):
+def run(
+    keys,
+    confirm,
+    action,
+    host,
+    user,
+    port,
+    password,
+    sudo,
+    variant,
+    settings,
+    backup=None,
+    *,
+    screen=None,
+):
     try:
         import paramiko
     except ImportError:
@@ -289,7 +318,9 @@ def run(keys, confirm, action, host, user, port, password, sudo, variant, settin
                     timer.daemon = True
                     timer.start()
                     try:
-                        return exchange(channel, operation, variant, data, sudo or password)
+                        return exchange(
+                            channel, operation, variant, data, sudo or password, screen=screen
+                        )
                     except (OSError, EOFError, paramiko.SSHException):
                         raise Problem("unconfirmed") from None
                     finally:

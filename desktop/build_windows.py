@@ -26,7 +26,6 @@ def main():
         "VERSION",
         *FILES,
         "desktop/on_q2.py",
-        *(f"demo/{image}.png" for image in ("printing", "keypad", "stop", "stop-keypad")),
     ]
     args = [
         sys.executable,

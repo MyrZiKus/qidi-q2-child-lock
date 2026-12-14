@@ -41,6 +41,8 @@ PASSWORD = "test only passphrase"
         {"auto": "false"},
         {"arch": "unsupported"},
         {"touch": "absent"},
+        {"language": "de"},
+        {"language": False},
     ],
 )
 def test_reject_foreign_data(bad):
@@ -229,6 +231,10 @@ def test_wizard_load_and_comparison_do_not_connect(monkeypatch):
         assert wizard.fields["pin"].get() == "1234"
         wizard.load_copy()
         assert wizard.variant == "stop" and not wizard.fields["pin"].get()
+        assert wizard.screen == "ru"
+        recovery.load.return_value = dict(SAVED, language="en")
+        wizard.load_copy()
+        assert wizard.screen == "en" and wizard.lang == 0
         assert wizard.fields["timeout"].get() == "900"
         wizard.start("install")
         assert gui.messagebox.showwarning.call_args.args[1] == wizard.t("need_pin")
@@ -326,3 +332,15 @@ def test_save_dialog_requires_new_filename(monkeypatch, tmp_path, retry):
     assert gui.messagebox.showwarning.call_args.args[1] == "copy_exists"
     assert gui.simpledialog.askstring.call_count == (2 if retry else 0)
     assert existing.read_bytes() == b"original"
+
+
+def test_language_backup_rechecked_before_disable(ready, capsys):
+    from qidi_child_lock import language
+
+    m.atomic_write(language.path(), '{"language":"en"}', 0o600)
+    data = read(ready, capsys)
+    assert data["language"] == "en"
+    m.atomic_write(language.path(), '{"language":"ru"}', 0o600)
+    with pytest.raises(ValueError, match="settings changed"):
+        prepare(ready, data)
+    subprocess.run.assert_not_called()

@@ -17,7 +17,7 @@ done
 systemctl disable --now qidi-child-lock.service
 rm -f "$unit" /usr/local/bin/qidi-child-lock
 systemctl daemon-reload
-rm -f "$etc/config.json" "$etc/profile.json"
+rm -f "$etc/config.json" "$etc/profile.json" "$etc/language.json"
 for module in $modules; do
     rm -f "$app/qidi_child_lock/$module.py"
 done

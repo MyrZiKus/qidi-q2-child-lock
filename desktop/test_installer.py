@@ -95,9 +95,12 @@ def test_stream_only_after_sudo_and_ready(channel, action):
         b"private banner\nTouch /dev/input/event1\n" + REPORT_LINE + b"Q2-DONE\n",
         b"",
     ]
-    text = installer.exchange(channel, action, "standard", cfg, "test-password")
+    screen = "en" if action == "language" else None
+    text = installer.exchange(channel, action, "standard", cfg, "test-password", screen=screen)
     assert text == (REPORT if action == "diagnose" else "Touch /dev/input/event1")
     command = shlex.split(channel.exec_command.call_args.args[0])
+    if screen:
+        assert command.pop() == "screen=en"
     assert command[-3:] == [action, "standard", "stream"]
     assert "test-password" not in repr(command)
     auth, upload = channel.sendall.call_args_list
@@ -331,6 +334,12 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
     root.withdraw()
     try:
         wizard = gui.Wizard(root)
+        assert wizard.screen == "ru"
+        wizard.choose(lang=1)
+        assert wizard.screen == "ru" and len(wizard.art) == 1
+        wizard.choose(screen="en", lang=0)
+        assert len(wizard.art) == 2
+        assert all((img.width(), img.height()) == (480, 272) for img in wizard.art.values())
         wizard.fields["host"].set("q2.local")
         wizard.fields["password"].set("example-password")
         wizard.fields["pin"].set("0123")
@@ -346,6 +355,7 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
             for action in (
                 "remove",
                 "settings",
+                "language",
                 "install",
                 "check",
                 "update",
@@ -353,6 +363,8 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
                 "prepare",
             ):
                 wizard.start(action)
+                if action in ("install", "language"):
+                    assert "English" in confirm.call_args.args[1]
                 assert confirm.call_args.kwargs["default"] == "no"
                 assert "0123" not in str(confirm.call_args)
         run.assert_not_called()
@@ -365,6 +377,7 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
             time.sleep(0.01)
         assert wizard.result == "install_ok" and wizard.detail == "local mock"
         assert run.call_count == 1 and run.call_args.args[-2] == "stop"
+        assert run.call_args.kwargs["screen"] == "en"
         assert not any(wizard.fields[k].get() for k in ("pin", "repeat", "password", "sudo"))
         path = tmp_path / "report.txt"
         dialog = Mock(return_value=str(path))
@@ -385,3 +398,27 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
         assert wizard.result == "diagnose_unknown" and not wizard.detail
     finally:
         root.destroy()
+
+
+@pytest.mark.parametrize(
+    "args", [["lang=ja"], ["screen=de"], ["screen=en", "screen=ru"], ["stream"], ["pin=1234"]]
+)
+def test_bad_language_options_rejected(args):
+    with pytest.raises(ValueError):
+        on_q2.options(args)
+
+
+def test_screen_transport_is_independent_of_pin(channel):
+    assert on_q2.options(["screen=en", "lang=ru"]) == {"screen": "en", "lang": "ru"}
+    with pytest.raises(installer.Problem):
+        installer.exchange(channel, "settings", "stop", installer.config.DEFAULT, "", screen="en")
+    with pytest.raises(installer.Problem):
+        installer.exchange(channel, "language", "stop", None, "")
+    channel.exec_command.assert_not_called()
+    channel.recv.side_effect = [b"Q2-READY\n", b"Q2-DONE\n", b""]
+    installer.exchange(channel, "install", "stop", installer.config.DEFAULT, "", screen="en")
+    command = shlex.split(channel.exec_command.call_args.args[0])
+    assert command[-4:] == ["install", "stop", "stream", "screen=en"]
+    assert (
+        json.loads(channel.sendall.call_args.args[0].split(b"\n", 1)[0]) == installer.config.DEFAULT
+    )
