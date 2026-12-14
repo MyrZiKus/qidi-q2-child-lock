@@ -279,12 +279,12 @@ TEXT = {
         "Leave unchanged to keep the current Q2 settings. Click once to enable startup, twice to disable it.",
     ),
     "boot_off": (
-        "После замены файлов автозапуск будет выключен.",
-        "Startup will be disabled after file replacement.",
+        "Отключить автозапуск и остановить локер, даже если файлы совпадают. Экран останется без блокировки.",
+        "Disable startup and stop the guard even if files match. The screen will be unlocked.",
     ),
     "boot_existing": (
-        "Используется PIN, уже сохранённый на Q2. Для запуска нужен проверенный профиль.",
-        "Uses the PIN already saved on the Q2. Startup requires a verified profile.",
+        "Включить автозапуск и автоблокировку с PIN на Q2. При изменении настроек локер остановится до перезагрузки. Нужен проверенный профиль.",
+        "Enable startup and auto-lock with the saved PIN. Changing these settings stops the guard until reboot. A verified profile is required.",
     ),
     "boot_pin": (
         "Сначала задайте PIN на вкладке «Настройки».",
@@ -330,6 +330,10 @@ TEXT = {
         "Child Lock is installed without a PIN. Set one in Settings for startup and screen checks.",
     ),
     "set_pin": ("Задать PIN", "Set PIN"),
+    "updated_no_pin": (
+        "Обновление проверено. Копия сохранена на Q2. Служба выключена. Перед проверкой экрана задайте PIN.",
+        "Update verified. Backup saved on Q2. Service disabled. Set a PIN before the screen test.",
+    ),
     "settings": ("Применить к установленной версии", "Apply to existing installation"),
     "remove": ("Удалить", "Remove"),
     "pin": ("Новый PIN", "New PIN"),
@@ -395,8 +399,8 @@ TEXT = {
         "Remove Child Lock, its profile, PIN and backups from the printer? The service will stop. This cannot be undone.",
     ),
     "update_question": (
-        "Обновить Child Lock? На время замены файлов локер и автозапуск отключатся. При сбое экран может остаться без блокировки. Текущие файлы заменят прошлую копию на Q2. PIN и тайм-аут сохранятся. Калибровку и проверки придётся повторить.",
-        "Update Child Lock? Setup stops the guard and disables startup during replacement. The screen may stay unlocked on failure. Current files replace the previous backup. PIN and delay are kept. Repeat calibration and hardware checks.",
+        "Обновить Child Lock? PIN и тайм-аут сохранятся. Если файлы отличаются, установщик остановит локер, заменит прошлую копию на Q2 и сбросит калибровку и проверки. При сбое экран может остаться без блокировки.",
+        "Update Child Lock? PIN and delay are kept. If files differ, setup stops the guard, replaces the previous backup on Q2 and resets calibration and checks. The screen may stay unlocked on failure.",
     ),
     "rollback_question": (
         "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
@@ -489,6 +493,10 @@ TEXT = {
         "Файлы программы уже совпадают. Изменений нет.",
         "Program files already match. No changes made.",
     ),
+    "not_installed": (
+        "На Q2 пока нет Child Lock. Нажмите «Установить», чтобы начать.",
+        "Child Lock is not installed on this Q2. Choose Install to get started.",
+    ),
     "setup_busy": (
         "На Q2 ещё работает установщик. Дождитесь завершения.",
         "Setup is already running on the Q2. Wait for it to finish.",
@@ -517,6 +525,10 @@ TEXT = {
         "Файлы уже совпадают. Автозапуск и автоблокировка включены. Запуск при загрузке Q2 требует проверенного профиля.",
         "Files already match. Startup and auto-lock enabled. A verified profile is required at boot.",
     ),
+    "boot_off_ok": (
+        "Файлы уже совпадают. Локер остановлен, автозапуск выключен. Профиль и копия сохранены без изменений.",
+        "Files already match. Guard stopped and startup disabled. Profile and backup unchanged.",
+    ),
     "update_boot_unknown": (
         "Файлы обновлены, но автозапуск не подтверждён. Проверьте «Сведения о принтере» и настройки автозапуска.",
         "Files updated, but startup is unconfirmed. Check Printer details and startup settings.",
@@ -526,8 +538,8 @@ TEXT = {
         "Files restored and verified. Service disabled. Repeat hardware checks.",
     ),
     "unknown_install": (
-        "Установка не распознана или несовместима с этой версией.",
-        "Unknown or incompatible installation.",
+        "Установка не распознана или несовместима с этой версией. Проверьте «Сведения о принтере».",
+        "Unknown or incompatible installation. Check Printer details.",
     ),
     "client": ("Штатный клиент QIDI должен работать.", "The stock QIDI client must be running."),
     "firmware_format": (

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import diagnostics
 import recovery
@@ -45,6 +45,7 @@ class Problem(Exception):
 class ActionResult(NamedTuple):
     status: str
     detail: str
+    next_step: Optional[str] = None
 
 
 class Guide:
@@ -163,6 +164,7 @@ def failure(log):
         ("Already exists", "exists"),
         ("Existing unit", "exists"),
         ("Unexpected service state", "active"),
+        ("Child Lock is not installed", "not_installed"),
         ("Refusing unknown installation", "unknown_install"),
         ("Stock service required", "client"),
         ("Unsupported Q2 firmware version format", "firmware_format"),
@@ -308,10 +310,14 @@ def exchange(
         if "Q2-PREPARED" not in log.splitlines():
             raise Problem("unconfirmed")
         return ""
+    lines = log.splitlines()
+    steps = [line for line in lines if line.startswith("Q2-NEXT ")]
+    next_step = {"Q2-NEXT hardware": "hardware", "Q2-NEXT set_pin": "set_pin"}.get(
+        steps[0] if len(steps) == 1 else ""
+    )
     if action == "update":
-        lines = log.splitlines()
         if "Already up to date. No files changed." in lines:
-            raise Problem("current")
+            return ActionResult("current", "", next_step)
         enabled = "Q2-STARTUP-ENABLED" in lines
         disabled = "Q2-STARTUP-DISABLED" in lines
         if enabled == disabled or (startup is not None and enabled != startup):
@@ -320,8 +326,9 @@ def exchange(
             # The replacement step reports the intermediate disabled state.
             detail = summarize(log).replace(" Service inactive and disabled.", "")
             status = "boot_only_ok" if "Q2-STARTUP-ONLY" in lines else "update_boot_ok"
-            return ActionResult(status, detail)
-        return ActionResult("update_ok", summarize(log))
+            return ActionResult(status, detail, next_step)
+        status = "boot_off_ok" if "Q2-STARTUP-ONLY" in lines else "update_ok"
+        return ActionResult(status, summarize(log), next_step)
     if (startup or action == "enable_boot") and "Q2-STARTUP-ENABLED" not in log.splitlines():
         raise Problem("startup_unknown")
     if action == "diagnose" or (action == "check" and diagnostics.PREFIX in log):
@@ -331,6 +338,8 @@ def exchange(
             raise Problem("invalid_report") from None
     if action == "rollback" and "Already up to date. No files changed." in log.splitlines():
         raise Problem("current")
+    if next_step and action in ("install", "settings", "enable_boot", "disable_boot"):
+        return ActionResult("startup_ok" if startup else action + "_ok", summarize(log), next_step)
     return summarize(log)
 
 
@@ -448,7 +457,7 @@ def run(
                 return report
             heading = f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n"
             if isinstance(report, ActionResult):
-                return ActionResult(report.status, heading + report.detail)
+                return report._replace(detail=heading + report.detail)
             return heading + report
         except paramiko.BadHostKeyException:
             raise Problem("changed") from None

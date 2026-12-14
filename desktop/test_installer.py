@@ -211,10 +211,29 @@ def test_guide_reports_specific_firmware_error_before_first_step(channel, messag
 
 
 @pytest.mark.parametrize(
-    "action", ["enable_boot", "disable_boot", "update", "install", "check", "hardware", "rollback"]
+    "action",
+    [
+        "enable_boot",
+        "disable_boot",
+        "update",
+        "install",
+        "check",
+        "hardware",
+        "rollback",
+        "settings",
+        "snapshot",
+    ],
 )
 def test_error_mentions_accepted_idle_states(channel, action):
-    accepts_ready = action in ("check", "install", "update", "hardware", "enable_boot")
+    accepts_ready = action in (
+        "check",
+        "install",
+        "update",
+        "hardware",
+        "enable_boot",
+        "settings",
+        "snapshot",
+    )
     key = "cold_ready" if accepts_ready else "cold"
     channel.recv.side_effect = [
         b"Q2-READY\n",
@@ -227,7 +246,7 @@ def test_error_mentions_accepted_idle_states(channel, action):
             channel,
             action,
             "standard",
-            installer.settings_for(action, "", "", ""),
+            installer.settings_for(action, "60", "", ""),
             "",
             guide=installer.Guide(Mock()) if action == "hardware" else None,
         )
@@ -245,8 +264,22 @@ def test_identical_update_never_claims_a_new_backup(channel):
         b"Already up to date. No files changed.\nQ2-DONE\n",
         b"",
     ]
-    with pytest.raises(installer.Problem, match="current"):
-        installer.exchange(channel, "update", "standard", None, "")
+    assert installer.exchange(channel, "update", "standard", None, "") == installer.ActionResult(
+        "current", ""
+    )
+
+
+def test_boot_only_off_and_panel_suggestions(channel):
+    def request(markers):
+        channel.recv.side_effect = [b"Q2-READY\n", markers + b"Q2-DONE\n", b""]
+        return installer.exchange(channel, "update", "standard", None, "", startup=False)
+
+    markers = b"Q2-STARTUP-DISABLED\nQ2-STARTUP-ONLY\n"
+    assert request(markers).status == "boot_off_ok"
+    assert request(markers + b"Q2-NEXT set_pin\n").next_step == "set_pin"
+    assert request(markers + b"Q2-NEXT hardware\n").next_step == "hardware"
+    assert request(markers + b"Q2-NEXT remove\n").next_step is None
+    assert installer.failure("Child Lock is not installed") == "not_installed"
 
 
 @pytest.mark.parametrize("choice", [None, True])
@@ -834,12 +867,33 @@ def test_hardware_guide_requires_deliberate_choice(monkeypatch, tk_root):
                 dialog.approve.invoke()
                 assert dialog.result == ("panel" if stage == "save" else stage)
             wizard.report_target = ("q2.local", "mks", "22")
-            for key in ("install_ok", "update_boot_ok", "update_ok", "current"):
-                wizard.choose(tab="report", last="update", result=key, detail="summary")
-                assert any(
-                    isinstance(w, gui.tk.Button) and w["text"] == wizard.t("hardware")
-                    for w in root.winfo_children()
-                )
+            for key, step in (
+                ("install_ok", "set_pin"),
+                ("update_boot_ok", "hardware"),
+                ("update_ok", "set_pin"),
+                ("current", None),
+                ("current", "hardware"),
+            ):
+                wizard.choose(tab="report", last="update")
+                wizard.messages.put(installer.ActionResult(key, "summary", step))
+                wizard.poll()
+                buttons = {
+                    w["text"]: w for w in root.winfo_children() if isinstance(w, gui.tk.Button)
+                }
+                for name in ("hardware", "set_pin"):
+                    assert (wizard.t(name) in buttons) == (step == name)
+                if step == "set_pin":
+                    buttons[wizard.t(step)].invoke()
+                    assert wizard.tab == "options"
+            wizard.choose(tab="report", last="settings")
+            wizard.fields["pin"].set("1234")
+            wizard.fields["timeout"].set("300")
+            wizard.messages.put(("cold_ready", ""))
+            wizard.poll()
+            assert wizard.fields["pin"].get() and wizard.fields["timeout"].get()
+            wizard.messages.put(("settings_ok", ""))
+            wizard.poll()
+            assert not wizard.fields["pin"].get() and not wizard.fields["timeout"].get()
     finally:
         root.destroy()
 

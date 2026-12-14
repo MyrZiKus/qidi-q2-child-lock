@@ -67,7 +67,7 @@ Windows setup runs two supervised trials from the transferred package on a cold,
 
 The runner rechecks the installation, service states, settings, previous profile, firmware, touch device, display plane and cold-idle state before each capture and the final write. It saves a private daemon-validated profile only after successful trials and explicit owner observations. Stock routing requires independent owner evidence. Continuous operation requires separate acceptance of overlay STOP and leaves both emergency routing and active states unverified. The wizard never claims to test crash recovery, printing or emergency stop.
 
-The installer accepts both `Ready` and `Idle` for preflight, installation, updates, guided panel checks and enabling startup. Each operation uses the same policy for its initial check and all rechecks. Only the guided Windows trials opt into accepting `Ready` in the background trial monitor. Standalone CLI trials and the default daemon still require `Idle`.
+The installer accepts both `Ready` and `Idle` for preflight, installation, updates, guided panel checks, enabling startup, writing PIN and delay settings, and reading preference snapshots. Each operation uses the same policy for its initial check and all rechecks. Only the guided Windows trials opt into accepting `Ready` in the background trial monitor. Standalone CLI trials and the default daemon still require `Idle`.
 
 ## Cold-idle safety policy
 

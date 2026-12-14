@@ -4,7 +4,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Experimental [build](VERSION).** This build has only been tested offline. The [0.2.0a7 record](QUALIFICATION.md#evidence-by-version) describes earlier supervised trials on a stationary Q2. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation leaves the screen unlocked. The example profiles cannot start the guard.
+**Experimental [build](VERSION).** A Q2 owner reported successful startup with an earlier 0.6.1 development build. The latest installer changes were tested offline. See [compatibility and test coverage](COMPATIBILITY.md). Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation leaves the screen unlocked. The example profiles cannot start the guard.
 
 ## Choose the screen
 

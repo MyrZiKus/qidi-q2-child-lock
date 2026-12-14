@@ -387,7 +387,7 @@ def test_check_running_legacy_then_update_without_uninstall(ready, capsys):
         m.load_backup(m.APP / ".previous.json")["files"]["service/qidi-child-lock.service"] == old
     )
     subprocess.run.reset_mock()
-    on_q2.execute("update", "standard", ready, stream=True)
+    on_q2.execute("update", "standard", ready, stream=True, startup=None)
     assert "Already up to date" in capsys.readouterr().out
     subprocess.run.assert_not_called()
 
@@ -430,6 +430,67 @@ def test_stop_without_firmware_reset(ready):
     assert before == (config.CONFIG.read_bytes(), config.PROFILE.read_bytes())
 
 
+@pytest.mark.parametrize("boot", ["enabled", "disabled"])
+def test_failed_guard_requires_explicit_stop_before_update(ready, monkeypatch, boot):
+    import inspection
+
+    original = inspection.service
+
+    def service(name):
+        if name != "qidi-child-lock":
+            return original(name)
+        if not subprocess.run.called:
+            return "failed", boot
+        if subprocess.run.call_args.args[0][1] == "disable":
+            return "failed", "disabled"
+        return "inactive", "disabled"
+
+    monkeypatch.setattr(inspection, "service", service)
+    before = m.installed(m.layout(ready)), config.CONFIG.read_bytes(), config.PROFILE.read_bytes()
+    with pytest.raises(ValueError) as error:
+        on_q2.execute("update", "standard", ready, stream=True, startup=None)
+    assert installer.failure(str(error.value)) == "active"
+    with pytest.raises(ValueError, match=m.UNKNOWN):
+        on_q2.execute("snapshot", "standard", ready, stream=True)
+    subprocess.run.assert_not_called()
+    on_q2.execute("disable_boot", "standard", ready, stream=True)
+    assert subprocess.run.call_args_list == [
+        call(["systemctl", "disable", "--now", "qidi-child-lock.service"], check=True, timeout=20),
+        call(["systemctl", "reset-failed", "qidi-child-lock.service"], check=True, timeout=20),
+    ]
+    assert before == (
+        m.installed(m.layout(ready)),
+        config.CONFIG.read_bytes(),
+        config.PROFILE.read_bytes(),
+    )
+    on_q2.execute("update", "standard", ready, stream=True, startup=None)
+    assert m.load_backup(m.APP / ".previous.json")["files"] == before[0]
+
+
+@pytest.mark.parametrize("case", ["foreign", "pending", "still_failed"])
+def test_failed_guard_stop_requires_trusted_unit_and_final_inactive_state(ready, monkeypatch, case):
+    import inspection
+
+    original = inspection.service
+    monkeypatch.setattr(
+        inspection,
+        "service",
+        lambda name: ("failed", "disabled") if name == "qidi-child-lock" else original(name),
+    )
+    if case == "foreign":
+        m.UNIT.write_text("unrelated unit")
+    elif case == "pending":
+        (m.APP / ".pending.json").touch()
+    else:
+        monkeypatch.setattr(on_q2, "require_inactive", Mock(side_effect=ValueError()))
+    with pytest.raises(
+        ValueError, match="Stop unconfirmed" if case == "still_failed" else m.UNKNOWN
+    ):
+        on_q2.execute("disable_boot", "standard", ready, stream=True)
+    if case != "still_failed":
+        subprocess.run.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "case", ["ok", "missing_pin", "without_profile", "foreign", "pending", "failed"]
 )
@@ -469,16 +530,36 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
     assert m.private_text(config.PROFILE) == before
 
 
-@pytest.mark.parametrize("action", ["disable_boot", "settings", "rollback", "remove"])
+@pytest.mark.parametrize("action", ["settings", "snapshot"])
+def test_preferences_accept_cold_ready_and_refuse_hot(ready, action, monkeypatch):
+    save = Mock()
+    monkeypatch.setattr(on_q2, "save_settings", save)
+    settings = installer.settings_for(action, "370", "", "")
+    on_q2.check_idle.side_effect = ValueError("hot")
+    with pytest.raises(ValueError, match="hot"):
+        on_q2.execute(action, "standard", ready, settings, stream=True)
+    save.assert_not_called()
+    on_q2.check_idle.side_effect = None
+    on_q2.execute(action, "standard", ready, settings, stream=True)
+    assert on_q2.check_idle.call_args_list == [call(allow_ready=True)] * 2
+    if action == "settings":
+        save.assert_called_once_with(config, settings)
+    else:
+        save.assert_not_called()
+    subprocess.run.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["disable_boot", "language", "prepare", "rollback", "remove"])
 def test_unrelated_operations_still_require_idle(ready, action):
     def require_idle(*, allow_ready=False):
         assert not allow_ready
         raise ValueError("Ready refused")
 
     on_q2.check_idle.side_effect = require_idle
-    settings = config.DEFAULT.copy() if action == "settings" else None
+    settings = SAVED if action == "prepare" else None
+    screen = "en" if action == "language" else None
     with pytest.raises(ValueError, match="Ready refused"):
-        on_q2.execute(action, "stop", ready, settings, stream=True)
+        on_q2.execute(action, "stop", ready, settings, stream=True, screen=screen)
     subprocess.run.assert_not_called()
 
 
@@ -538,6 +619,95 @@ def test_update_restores_startup_only_after_commit(
     ] + (["enable"] if expected else [])
     output = capsys.readouterr().out
     assert ("Q2-STARTUP-ENABLED" if expected else "Q2-STARTUP-DISABLED") in output
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_update_missing_guard_distinguishes_empty_from_leftovers(ready, monkeypatch, empty):
+    import inspection
+
+    monkeypatch.setattr(inspection, "service", lambda _: ("absent", "absent"))
+    if empty:
+        for obj, name in [(m, "APP"), (m, "UNIT"), (m, "CLI"), (config, "ROOT")]:
+            monkeypatch.setattr(obj, name, ready / "missing" / name)
+    with pytest.raises(ValueError, match="not installed" if empty else m.UNKNOWN):
+        on_q2.execute("update", "standard", ready, stream=True, startup=None)
+    subprocess.run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "choice,auto,commands",
+    [
+        (None, False, []),
+        (True, True, []),
+        (False, True, ["disable"]),
+        (True, False, ["disable", "enable"]),
+    ],
+)
+def test_current_active_update_honors_checkbox(ready, monkeypatch, capsys, choice, auto, commands):
+    import inspection
+
+    current_files(ready)
+    before = dict(config.read(config.CONFIG), auto=auto)
+    config.write(before)
+    profile = config.PROFILE.read_bytes()
+    previous = m.APP / ".previous.json"
+    previous.write_bytes(b"untouched")
+    original = inspection.service
+
+    def service(name):
+        if name == "qidi-child-lock" and subprocess.run.called:
+            return "inactive", "enabled" if subprocess.run.call_args.args[0][
+                1
+            ] == "enable" else "disabled"
+        return original(name)
+
+    monkeypatch.setattr(inspection, "service", service)
+    on_q2.execute("update", "standard", ready, stream=True, startup=choice)
+    assert [c.args[0][1] for c in subprocess.run.call_args_list] == commands
+    assert config.read(config.CONFIG) == dict(before, auto=auto or choice is True)
+    assert config.PROFILE.read_bytes() == profile and previous.read_bytes() == b"untouched"
+    output = capsys.readouterr().out
+    if commands:
+        assert "Q2-STARTUP-ONLY" in output
+        assert ("Q2-STARTUP-ENABLED" if choice else "Q2-STARTUP-DISABLED") in output
+    else:
+        assert "Already up to date" in output
+
+
+@pytest.mark.parametrize(
+    "active,pin,verified,expected",
+    [
+        (True, True, True, None),
+        (False, True, True, None),
+        (False, False, False, "set_pin"),
+        (False, True, False, "hardware"),
+        (True, True, False, None),
+    ],
+)
+def test_current_update_suggests_only_applicable_action(
+    ready, monkeypatch, capsys, active, pin, verified, expected
+):
+    import inspection
+
+    current_files(ready)
+    if not pin:
+        config.write(config.DEFAULT.copy())
+    if verified:
+        profile = config.read(config.PROFILE)
+        profile["firmware"] = SAVED["firmware"]
+        config.PROFILE.write_text(json.dumps(profile))
+    else:
+        config.PROFILE.unlink()
+    if not active:
+        monkeypatch.setattr(inspection, "service", lambda _: ("inactive", "disabled"))
+    on_q2.execute_locked(
+        "update", "standard", ready, None, stream=True, startup=None, lock_path=ready / "setup.lock"
+    )
+    output = capsys.readouterr().out.splitlines()
+    assert output == ["Already up to date. No files changed."] + (
+        ["Q2-NEXT " + expected] if expected else []
+    )
+    subprocess.run.assert_not_called()
 
 
 def test_update_can_enable_when_already_current(ready, monkeypatch, capsys):

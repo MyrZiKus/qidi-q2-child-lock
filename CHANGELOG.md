@@ -2,7 +2,8 @@
 
 ## 0.6.1 (Experimental)
 
-- Compatibility checks, installation, updates, guided screen and touch checks and startup enablement accept a cold Q2 in `Ready` without waiting for the Klipper idle timeout.
+- Compatibility checks, installation, updates, guided screen and touch checks, startup enablement, PIN and delay changes and preference backups accept a cold Q2 in `Ready` without waiting for the Klipper idle timeout.
+- Windows setup honors explicit startup changes even when program files match. It offers installation on an empty Q2 and chooses PIN setup or screen checks from the resulting printer state.
 - Windows setup checks for an existing installation before showing the fresh-install dialog. It reports whether a PIN is set and offers actions that keep the saved PIN.
 - Added guided Windows checks for touch calibration, keypad accuracy and stock panel restoration. The owner chooses the lock mode before saving the profile. Setup leaves the service stopped and preserves startup settings.
 - Windows updates carry the startup choice over from installation. Without an override, updates retain the Q2 startup and auto-lock settings. SSH and sudo passwords are reused only within the same window and connection target.
