@@ -18,6 +18,7 @@ COMMANDS = (
     "set-pin",
     "set-timeout",
     "daemon",
+    "check-profile",
     "probe",
     "poc",
     "display-test",
@@ -49,6 +50,14 @@ def control(cmd):
 
 def execute(args):
     cmd = args[0]
+    if cmd == "check-profile":
+        from .runtime import platform_check
+
+        # ExecCondition skips a boot with an unfinished profile before opening
+        # the input device. The daemon repeats validation under its own lock.
+        config.profile(config.read(config.PROFILE), platform_check(), "daemon")
+        config.validate(config.read(config.CONFIG))
+        return 0
     if cmd in ("poc", "display-test", "local-test", "daemon", "probe"):
         from .runtime import TrialCancelled, TrialTimeout, run
 

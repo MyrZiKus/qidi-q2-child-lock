@@ -7,6 +7,7 @@ ConditionPathExists=/etc/qidi-child-lock/config.json
 [Service]
 Type=notify
 NotifyAccess=main
+ExecCondition=/usr/local/bin/qidi-child-lock check-profile
 ExecStart=/usr/local/bin/qidi-child-lock daemon
 Restart=no
 KillMode=mixed

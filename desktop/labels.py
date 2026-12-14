@@ -120,8 +120,8 @@ TEXT = {
     "rollback": ("Откатить", "Roll back"),
     "update_title": ("Обновление из пакета {}", "Update from package {}"),
     "update_note": (
-        "Установщик проверит Q2 и сохранит копию программы на принтере. Сначала остановите службу и отключите автозапуск.",
-        "Setup checks the Q2 and saves a backup on the printer. Stop the service and disable automatic startup first.",
+        "Установщик остановит локер и сохранит копию на Q2. Копию настроек на ПК можно сделать на вкладке «Подключение».",
+        "Setup stops the guard and keeps a rollback copy on the Q2. Save preferences to your PC from Connection.",
     ),
     "rollback_title": ("Возврат к предыдущей версии", "Restore previous version"),
     "rollback_note": (
@@ -135,8 +135,8 @@ TEXT = {
     "password": ("Пароль SSH", "SSH password"),
     "sudo": ("Пароль sudo, если отличается", "Sudo password, if different"),
     "credentials": (
-        "Оставьте пароль SSH пустым для входа через SSH-агент или ключи из ~/.ssh. Пароли не сохраняются.",
-        "Leave the SSH password blank to use an SSH agent or default keys in ~/.ssh. Passwords are never saved.",
+        "Без пароля SSH используются ключи или агент. Пароли действуют до смены подключения или закрытия окна.",
+        "Leave SSH password blank for keys or agent. Passwords stay in memory until you change connection or close setup.",
     ),
     "diagnose": ("Сведения о принтере", "Printer details"),
     "save_report": ("Сохранить отчёт", "Save report"),
@@ -153,6 +153,86 @@ TEXT = {
         "Report incomplete or invalid. Printer state unknown.",
     ),
     "check": ("Проверить совместимость", "Check compatibility"),
+    "check_title": ("Совместимость", "Compatibility"),
+    "enable_boot": ("Включить автозапуск", "Enable startup"),
+    "disable_boot": ("Остановить и отключить", "Stop and disable"),
+    "enable_boot_question": (
+        "Включить автозапуск и автоблокировку с сохранённым на Q2 PIN? Данные из формы не применятся. Прямо сейчас служба не запустится. Нужен проверенный профиль.",
+        "Enable startup and auto-lock using the PIN already saved on the Q2? Form edits are ignored. The service will stay stopped until a boot with a verified profile.",
+    ),
+    "disable_boot_question": (
+        "Остановить локер и отключить его автозапуск? Экран останется без блокировки. PIN, тайм-аут, профиль и настройка автоблокировки сохранятся.",
+        "Stop Child Lock and disable startup? The screen will be unguarded. Keep the PIN, delay, profile and auto-lock preference.",
+    ),
+    "enable_boot_ok": (
+        "Автозапуск и автоблокировка включены. Запуск при загрузке Q2 требует проверенного профиля.",
+        "Startup and auto-lock enabled. A verified profile is required at boot.",
+    ),
+    "disable_boot_ok": (
+        "Локер остановлен, автозапуск выключен. Проверьте изображение и сенсор на Q2.",
+        "Guard stopped and startup disabled. Verify the stock display and touch on the Q2.",
+    ),
+    "boot_update": (
+        "Сначала обновите локер до версии из этого пакета.",
+        "Update Child Lock to the version in this package first.",
+    ),
+    "backup": ("Сохранить настройки", "Save preferences"),
+    "backup_question": (
+        "Сохранить зашифрованную копию настроек на этом компьютере? PIN в копию не входит. Локер продолжит работать.",
+        "Save encrypted preferences on this computer? The backup excludes the PIN. This leaves Child Lock unchanged.",
+    ),
+    "backup_ok": (
+        "Копия сохранена и проверена. Открыть её можно через «Версии → Прошивка Q2 → Загрузить настройки».",
+        "Backup saved and verified. Load it under Versions → Q2 firmware → Load preferences.",
+    ),
+    "startup": (
+        "Автозапуск и автоблокировка при включении Q2",
+        "Start and auto-lock when the Q2 boots",
+    ),
+    "boot_note": (
+        "До завершения проверок профиля запуск будет пропускаться.",
+        "Startup is skipped until the hardware profile passes validation.",
+    ),
+    "boot_keep": (
+        "Без выбора сохранятся текущие настройки Q2. Нажмите, чтобы включить автозапуск, ещё раз — чтобы выключить.",
+        "Leave unchanged to keep the current Q2 settings. Click once to enable startup, twice to disable it.",
+    ),
+    "boot_off": (
+        "После замены файлов автозапуск будет выключен.",
+        "Startup will be disabled after file replacement.",
+    ),
+    "boot_existing": (
+        "Используется PIN, уже сохранённый на Q2. Для запуска нужен проверенный профиль.",
+        "Uses the PIN already saved on the Q2. Startup requires a verified profile.",
+    ),
+    "boot_pin": (
+        "Сначала задайте PIN на вкладке «Настройки».",
+        "Set a PIN in Settings to use this option.",
+    ),
+    "startup_ok": (
+        "Автозапуск и автоблокировка включены. Сейчас экран открыт. До проверки профиля служба не запустится. См. README.md.",
+        "Startup and auto-lock enabled. The screen is still unlocked. Startup requires a verified hardware profile. See README.md.",
+    ),
+    "startup_failed": (
+        "Не удалось включить автозапуск. Программа установлена, служба выключена.",
+        "Startup could not be enabled. Child Lock is installed and the service is disabled.",
+    ),
+    "startup_unknown": (
+        "Автозапуск не подтверждён. Проверьте состояние службы и настройки перед перезагрузкой.",
+        "Startup unconfirmed. Verify service state and settings before rebooting.",
+    ),
+    "stop_unknown": (
+        "Не удалось подтвердить остановку локера. Проверьте службу и штатный экран.",
+        "Stop unconfirmed. Check the guard service and the stock screen.",
+    ),
+    "managed": (
+        "Локер установлен. Файлы отличаются. Для обновления удалять его не нужно. Проверка экрана пройдёт при обновлении.",
+        "Installed files differ. Update without uninstalling. Setup checks the display during the update.",
+    ),
+    "matched": (
+        "Файлы локера уже совпадают с пакетом. Изменений нет. Работа экрана не подтверждена.",
+        "Installed files match this package. No changes made. Screen operation is unconfirmed.",
+    ),
     "install": ("Установить", "Install"),
     "settings": ("Применить к установленной версии", "Apply to existing installation"),
     "remove": ("Удалить", "Remove"),
@@ -170,12 +250,12 @@ TEXT = {
     "unchanged": ("без изменений", "unchanged"),
     "no_changes": ("Введите новый PIN или тайм-аут.", "Enter a new PIN or delay."),
     "inactive": (
-        "После установки служба остаётся выключенной.",
-        "The service stays disabled after installation.",
+        "Автозапуск можно выбрать при установке с PIN.",
+        "Choose startup during installation with a PIN.",
     ),
     "reenter": (
-        "Перед новой операцией проверьте данные входа.",
-        "Review your login details before the next operation.",
+        "Для завершения сеанса закройте установщик.",
+        "Close setup to end this session.",
     ),
     "empty": (
         "Здесь появятся результаты проверки и установки.",
@@ -215,16 +295,16 @@ TEXT = {
         "Remove Child Lock, its profile, PIN and backups from the printer? The service will stop. This cannot be undone.",
     ),
     "update_question": (
-        "Обновить Child Lock? Текущие файлы заменят предыдущую резервную копию. PIN и тайм-аут сохранятся. Аппаратные подтверждения и калибровка сбросятся. Служба останется выключенной.",
-        "Update Child Lock? Current files will replace the previous backup. Keep the PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
+        "Обновить Child Lock? На время замены файлов локер и автозапуск отключатся. При сбое экран может остаться без блокировки. Текущие файлы заменят прошлую копию на Q2. PIN и тайм-аут сохранятся. Калибровку и проверки придётся повторить.",
+        "Update Child Lock? Setup stops the guard and disables startup during replacement. The screen may stay unlocked on failure. Current files replace the previous backup. PIN and delay are kept. Repeat calibration and hardware checks.",
     ),
     "rollback_question": (
         "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
         "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. Restoring a Russian-only version clears the language preference. An interrupted operation restores its original state first. The service stays disabled.",
     ),
     "activation_note": (
-        "Служба останется выключенной. Для включения нужны аппаратные проверки и согласие владельца.",
-        "The service will stay disabled. Activation requires hardware checks and owner consent.",
+        "Установка не запустит службу. Для запуска нужны аппаратные проверки и согласие владельца.",
+        "Installation leaves the service stopped. Activation requires hardware checks and owner consent.",
     ),
     "pin_yes": ("Будет задан новый PIN", "Set a new PIN"),
     "pin_later": ("Задать позже", "Set later"),
@@ -294,12 +374,12 @@ TEXT = {
         "Requires fresh Moonraker data, Idle state, heaters off and temperatures below 40 °C.",
     ),
     "exists": (
-        "Обнаружена существующая установка. Перезапись отключена. Перед удалением сохраните настройки.",
-        "Existing installation detected. Overwrite is disabled. Save your settings before removal.",
+        "Файлы уже есть на Q2. Для установленного локера выберите «Обновить». Удалять его не нужно.",
+        "Files already exist on the Q2. Choose Update for an existing installation. No uninstall required.",
     ),
     "active": (
-        "Остановите службу Child Lock и отключите автозапуск. Проверьте, что экран свободен.",
-        "Stop Child Lock and disable automatic startup. Verify that the touchscreen is free.",
+        "Выберите «Настройки → Остановить и отключить». Проверьте, что штатный экран работает.",
+        "Choose Settings → Stop and disable. Verify the stock screen works.",
     ),
     "current": (
         "Файлы программы уже совпадают. Изменений нет.",
@@ -324,6 +404,18 @@ TEXT = {
     "update_ok": (
         "Обновление проверено. Копия сохранена на Q2. Служба выключена. Повторите аппаратные проверки.",
         "Update verified. Backup saved on the Q2. Service disabled. Repeat hardware checks.",
+    ),
+    "update_boot_ok": (
+        "Обновление проверено. Копия сохранена на Q2. Автозапуск включён. Служба остановлена до повторной проверки профиля и загрузки Q2.",
+        "Update verified. Backup saved on the Q2. Startup enabled. The service stays stopped until a boot with a verified profile.",
+    ),
+    "boot_only_ok": (
+        "Файлы уже совпадают. Автозапуск и автоблокировка включены. Запуск при загрузке Q2 требует проверенного профиля.",
+        "Files already match. Startup and auto-lock enabled. A verified profile is required at boot.",
+    ),
+    "update_boot_unknown": (
+        "Файлы обновлены, но автозапуск не подтверждён. Проверьте «Сведения о принтере» и настройки автозапуска.",
+        "Files updated, but startup is unconfirmed. Check Printer details and startup settings.",
     ),
     "rollback_ok": (
         "Файлы восстановлены и проверены. Служба выключена. Повторите аппаратные проверки.",

@@ -4,7 +4,7 @@
 
 Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides the digits until an adult taps the small lock beside **QIDI Q2**. The keypad clears and hides after 15 seconds without a key. This timeout leaves the screen locked and is separate from the configurable auto-lock timer. Cold-idle is the default policy. The optional continuous policy separates the local lock from the status display. The extension leaves the vendor executable, startup script, Klipper configuration and printer services alone.
 
-**Experimental [build](VERSION).** This build has only been tested offline. The [0.2.0a7 record](QUALIFICATION.md#evidence-by-version) describes earlier supervised trials on a stationary Q2. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation and the example profiles leave the lock disabled.
+**Experimental [build](VERSION).** This build has only been tested offline. The [0.2.0a7 record](QUALIFICATION.md#evidence-by-version) describes earlier supervised trials on a stationary Q2. Continuous capture during a real print has yet to be verified. The driver captures the entire touchscreen and requires a compatible spare display plane. Installation leaves the screen unlocked. The example profiles cannot start the guard.
 
 ## Choose the screen
 
@@ -26,6 +26,8 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 ### Windows setup
 
 The standalone Windows EXE is **unsigned**. [Check the download](RELEASING.md#verify-a-download) before opening it.
+
+Already installed? Use **Connection → Save preferences** for an optional encrypted copy on your computer, then **Update** without uninstalling. A new installation with a PIN offers optional startup and auto-lock. The service stays stopped until a boot with a verified profile. See [startup](INSTALL.md#windows-setup) and [update and rollback](INSTALL.md#update-and-rollback).
 
 Open `QidiChildLock-<version>-Windows.exe` if you have the standalone build, or run `Install-Windows.cmd` from the extracted source package with Python and Tk. The GUI starts in Russian and switches to English with **EN**. The language below the preview applies on a confirmed installation. For an existing installation, use **Set language on Q2** with the service stopped and startup disabled. This preserves the PIN, delay and screen variant. Open the [installation guide](INSTALL.md#windows-setup) for dependencies, SSH key verification and optional PIN setup. Use `Install-Windows.cmd --cli` for the console menu.
 

@@ -163,15 +163,18 @@ def guidance(report):
             report["guard"] != "unknown"
             and (report["files"] == "absent") != (report["guard"] == "absent")
         )
+        or (report["guard"] == "active" and report["profile"] in ("absent", "unverified"))
         or (
             (report["guard"] == "active" or report["startup"] == "enabled")
-            and (report["profile"] in ("absent", "unverified") or report["settings"] == "absent")
+            and report["settings"] == "absent"
         )
     ):
         return "inspect"
     if report["files"] == "absent":
         return "absent"
-    if report["profile"] == "qualifying":
+    if report["profile"] == "qualifying" or (
+        report["startup"] == "enabled" and report["profile"] in ("absent", "unverified")
+    ):
         return "qualifying"
     if report["language"] == "fallback":
         return "language"

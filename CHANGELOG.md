@@ -2,6 +2,9 @@
 
 ## 0.6.1 (Experimental)
 
+- Windows updates carry the startup choice over from installation. Without an override, updates retain the Q2 startup and auto-lock settings. SSH and sudo passwords are reused only within the same window and connection target.
+- Added **Update** and **Save preferences** to Windows setup and existing installation reports. A confirmed Windows update can stop and disable a recognized guard. Saving encrypted preferences alone leaves the guard unchanged.
+- Added optional startup and auto-lock for PIN-protected installations, plus startup controls under **Settings**. Boot skips unverified profiles. Installation never starts the guard immediately.
 - Added a Windows icon and setup file properties. The build checks the embedded product, version, original filename and icon. The EXE remains unsigned. See the [Code signing policy](SIGNING.md).
 - Replaced the Windows operation prompt with a Russian or English confirmation dialog. Check the target, screen settings and PIN change before connecting. Cancel is selected initially.
 

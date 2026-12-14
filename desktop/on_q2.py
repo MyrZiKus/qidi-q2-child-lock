@@ -1,4 +1,4 @@
-"""Transferred as trusted helper source via SSH. No service activation."""
+"""Transferred via SSH. Windows can opt into startup, never an immediate start."""
 
 import hashlib
 import http.client
@@ -125,7 +125,9 @@ def save_language(root, screen):
     print("Screen language saved.", screen)
 
 
-def execute(action, variant, root, settings=None, *, stream=False, screen=None, lang="en"):
+def execute(
+    action, variant, root, settings=None, *, stream=False, screen=None, lang="en", startup=False
+):
     commands = {
         "diagnose": None,
         "check": ["scripts/install.sh"],
@@ -140,6 +142,8 @@ def execute(action, variant, root, settings=None, *, stream=False, screen=None, 
         "rollback": None,
         "snapshot": None,
         "prepare": None,
+        "enable_boot": None,
+        "disable_boot": None,
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
@@ -149,6 +153,15 @@ def execute(action, variant, root, settings=None, *, stream=False, screen=None, 
         raise ValueError("Invalid screen language")
     if action == "settings" and settings is None:
         raise ValueError("Missing settings")
+    if action in ("enable_boot", "disable_boot") and not stream:
+        raise ValueError("Unknown request")
+    if not (stream and action == "update"):
+        if startup is None:
+            raise ValueError("Invalid startup request")
+        if startup and (
+            action != "install" or not stream or not settings or not settings.get("digest")
+        ):
+            raise ValueError("Startup requires a new PIN")
     if action in ("snapshot", "prepare"):
         if not stream or (action == "prepare") != (settings is not None):
             raise ValueError("Invalid preparation request")
@@ -183,6 +196,29 @@ def execute(action, variant, root, settings=None, *, stream=False, screen=None, 
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
     check_idle()
+    if action == "check":
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import diagnostics
+        import inspection
+
+        report = inspection.collect(root)
+        if report["files"] != "absent":
+            # Never run the fresh-install collision check against an installed
+            # copy. A running guard can own the display plane needed by probe.
+            if (
+                report["files"] in ("same", "other")
+                and report["pending"] == "absent"
+                and report["guard"] == "inactive"
+            ):
+                subprocess.run(
+                    ["/bin/sh", "scripts/install.sh", "--check-update"], cwd=root, check=True
+                )
+            print(
+                diagnostics.PREFIX + json.dumps(report)
+                if stream
+                else diagnostics.render(report, int(lang == "en"))
+            )
+            return
     if action == "language":
         save_language(root, screen)
         return
@@ -196,10 +232,21 @@ def execute(action, variant, root, settings=None, *, stream=False, screen=None, 
         else:
             firmware.prepare(root, settings, check_idle, require_inactive)
         return
+    if action in ("enable_boot", "disable_boot"):
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import firmware
+
+        change = firmware.enable_startup if action == "enable_boot" else firmware.disable_startup
+        change(root, check_idle, require_inactive)
+        return
     if action in ("update", "rollback"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import firmware
         import maintenance
 
+        if stream and action == "update":
+            firmware.update(root, check_idle, require_inactive, startup)
+            return
         maintenance.perform(root, action, check_idle, require_inactive)
         return
     if action != "settings":
@@ -233,12 +280,20 @@ def execute(action, variant, root, settings=None, *, stream=False, screen=None, 
         save_settings(config, settings)
     if screen is not None:
         save_language(root, screen)
+    if startup:
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import firmware
+
+        firmware.enable_startup(root, check_idle, require_inactive)
 
 
 def options(args):
     result = {}
     for token in args:
         name, sep, value = token.partition("=")
+        if token in ("startup=on", "startup=keep") and "startup" not in result:
+            result["startup"] = True if value == "on" else None
+            continue
         if not sep or name not in ("screen", "lang") or value not in ("ru", "en") or name in result:
             raise ValueError("Invalid language request")
         result[name] = value
@@ -255,6 +310,7 @@ def execute_locked(
     lock_path=Path("/run/qidi-child-lock-setup.lock"),
     screen=None,
     lang="en",
+    startup=False,
 ):
     # Even the first diagnostic after boot must serialize with replacements.
     import fcntl
@@ -265,7 +321,16 @@ def execute_locked(
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Setup already running") from None
-        execute(action, variant, root, settings, stream=stream, screen=screen, lang=lang)
+        execute(
+            action,
+            variant,
+            root,
+            settings,
+            stream=stream,
+            screen=screen,
+            lang=lang,
+            startup=startup,
+        )
     finally:
         os.close(fd)
 

@@ -56,9 +56,14 @@ def preview(screen, variant, keypad):
 class Confirmation(simpledialog.Dialog):
     """Local operation summary. Only the action button can approve a request."""
 
-    def __init__(self, parent, t, action, destination, rows, note):
+    def __init__(
+        self, parent, t, action, destination, rows, note, *, has_pin=False, boot_choice=None
+    ):
         self.t, self.action = t, action
         self.destination, self.rows, self.note = destination, rows, note
+        self.has_pin = has_pin
+        self.boot_choice = boot_choice
+        self.startup = False
         super().__init__(parent, t("confirm"))
 
     def body(self, master):
@@ -81,7 +86,7 @@ class Confirmation(simpledialog.Dialog):
                 pady=0,
             ).pack(fill="x", pady=(gap, 0))
 
-        line(master, self.destination, 15, BLUE, True)
+        line(master, self.destination, 12 if len(self.destination) > 80 else 15, BLUE, True)
         line(
             master,
             self.t(self.action + "_question"),
@@ -116,6 +121,51 @@ class Confirmation(simpledialog.Dialog):
                     ).grid(row=i, column=j, sticky="w", padx=(24 if j else 0, 0))
         if self.note:
             line(master, self.note, gap=14)
+        if self.action in ("install", "update"):
+            updating = self.action == "update"
+            initial = self.boot_choice if updating else False
+            self.boot = tk.IntVar(self, -1 if initial is None else int(initial))
+            hint = tk.StringVar(self)
+
+            def explain():
+                if updating:
+                    key = {-1: "boot_keep", 0: "boot_off", 1: "boot_existing"}[self.boot.get()]
+                else:
+                    key = "boot_note" if self.has_pin else "boot_pin"
+                hint.set(self.t(key))
+
+            explain()
+            style = ttk.Style(self)
+            style.configure(
+                "Boot.TCheckbutton",
+                font=("Segoe UI", -15, "bold"),
+                background=WHITE,
+                foreground=INK,
+            )
+            self.boot_button = ttk.Checkbutton(
+                master,
+                text=self.t("startup"),
+                variable=self.boot,
+                style="Boot.TCheckbutton",
+                command=explain,
+                state="normal" if updating or self.has_pin else "disabled",
+            )
+            if initial is None:
+                self.boot_button.state(["alternate"])
+            self.boot_button.pack(anchor="w", pady=(12, 0))
+            tk.Label(
+                master,
+                textvariable=hint,
+                anchor="w",
+                justify="left",
+                wraplength=500,
+                font=("Segoe UI", -14),
+                fg=GRAY,
+                bg=WHITE,
+                padx=0,
+                pady=0,
+                bd=0,
+            ).pack(fill="x", pady=(2, 0))
         tk.Label(
             master,
             text=self.t("supervise"),
@@ -161,6 +211,10 @@ class Confirmation(simpledialog.Dialog):
 
     def apply(self):
         self.result = True
+        if self.action == "update":
+            self.startup = {-1: None, 0: False, 1: True}[self.boot.get()]
+        elif self.action == "install" and self.has_pin:
+            self.startup = bool(self.boot.get())
 
 
 class Wizard:
@@ -180,6 +234,8 @@ class Wizard:
         self.from_copy = False
         self.keypad = False
         self.keys = installer.SessionKeys()
+        self.boot_choice = None
+        self.report_target = None
         self.fields = {
             key: tk.StringVar(root, value)
             for key, value in {
@@ -193,6 +249,8 @@ class Wizard:
                 "timeout": "",
             }.items()
         }
+        for key in ("host", "user", "port"):
+            self.fields[key].trace_add("write", self.reset_target)
         self.messages = queue.Queue()
         self.busy = False
         self.result = "empty"
@@ -204,10 +262,17 @@ class Wizard:
     def t(self, key):
         return TEXT[key][self.lang]
 
+    def reset_target(self, *_):
+        self.report_target = None
+        self.boot_choice = None
+        for key in ("password", "sudo", "pin", "repeat"):
+            self.fields[key].set("")
+
     def close(self):
         if self.busy:
             messagebox.showinfo(self.t("title"), self.t("wait"), parent=self.root)
         else:
+            self.reset_target()
             self.root.destroy()
 
     def choose(self, **changes):
@@ -385,16 +450,20 @@ class Wizard:
             field("user", 566, 224, 150)
             field("password", 728, 224, 242, True)
             field("sudo", 566, 301, 404, True)
-            label(r, self.t("credentials"), 566, 378, 404, 14, GRAY)
-            button(r, self.t("diagnose"), 566, 445, 174, lambda: self.start("diagnose"))
-            button(r, self.t("check"), 748, 445, 222, lambda: self.start("check"))
+            label(r, self.t("credentials"), 566, 372, 404, 13, GRAY)
+            button(r, self.t("diagnose"), 566, 412, 174, lambda: self.start("diagnose"))
+            button(r, self.t("check"), 748, 412, 222, lambda: self.start("check"))
+            button(r, self.t("update"), 566, 457, 174, lambda: self.start("update"))
+            button(r, self.t("backup"), 748, 457, 222, lambda: self.start("backup"))
         elif self.tab == "options":
             field("pin", 566, 147, 196, True)
             field("repeat", 774, 147, 196, True)
             label(r, self.t("pin_note"), 566, 222, 404, 14, GRAY)
             field("timeout", 566, 298, 404)
-            label(r, self.t("delay_note"), 566, 374, 404, 14, GRAY)
-            button(r, self.t("settings"), 566, 445, 404, lambda: self.start("settings"))
+            label(r, self.t("delay_note"), 566, 372, 404, 13, GRAY)
+            button(r, self.t("settings"), 566, 412, 404, lambda: self.start("settings"))
+            button(r, self.t("enable_boot"), 566, 457, 195, lambda: self.start("enable_boot"))
+            button(r, self.t("disable_boot"), 769, 457, 201, lambda: self.start("disable_boot"))
         elif self.tab == "versions":
             label(r, self.t("update_title").format(installer.VERSION), 566, 147, 404, 17, INK, True)
             label(r, self.t("update_note"), 566, 179, 404, 14, GRAY)
@@ -422,13 +491,27 @@ class Wizard:
                 else "#b4333c"
             )
             if self.last:
-                label(r, self.t(self.last), 566, 146, 404, 16, INK, True)
+                title = "check_title" if self.last == "check" else self.last
+                label(r, self.t(title), 566, 146, 404, 16, INK, True)
             message = self.t(self.result)
+            shortcuts = self.result in ("exists", "backup_ok")
             if isinstance(self.detail, dict):
                 advice = diagnostics.guidance(self.detail)
                 message = diagnostics.GUIDANCE[advice][self.lang]
                 color = GRAY if advice in ("info", "absent") else "#9a5000"
+                shortcuts = (
+                    self.detail["files"] in ("same", "other") and self.detail["pending"] == "absent"
+                )
+                if self.last == "check" and shortcuts and advice in ("info", "qualifying"):
+                    message = self.t("matched" if self.detail["files"] == "same" else "managed")
                 button(r, self.t("save_report"), 810, 137, 160, self.save_report, h=33)
+            target = tuple(self.fields[k].get().strip() for k in ("host", "user", "port"))
+            shortcuts = shortcuts and target == self.report_target
+            if shortcuts:
+                button(
+                    r, self.t("update"), 566, 457, 174, lambda: self.start("update"), BLUE, WHITE
+                )
+                button(r, self.t("backup"), 748, 457, 222, lambda: self.start("backup"))
             label(r, message, 566, 176, 404, 15, color)
             if self.busy:
                 bar = ttk.Progressbar(r, mode="indeterminate")
@@ -455,9 +538,10 @@ class Wizard:
                 box.configure(state="disabled")
                 scroll = ttk.Scrollbar(r, command=box.yview)
                 box.configure(yscrollcommand=scroll.set)
-                top = 233 if isinstance(self.detail, dict) else 265
-                box.place(x=566, y=top, width=388, height=495 - top)
-                scroll.place(x=954, y=top, width=16, height=495 - top)
+                top = 245 if isinstance(self.detail, dict) else 265
+                bottom = 445 if shortcuts else 495
+                box.place(x=566, y=top, width=388, height=bottom - top)
+                scroll.place(x=954, y=top, width=16, height=bottom - top)
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
         note = "reenter" if self.tab == "report" and self.last and not self.busy else "inactive"
         label(r, self.t("fw_notice" if self.tab == "firmware" else note), 566, 521, 404, 14, GRAY)
@@ -623,6 +707,7 @@ class Wizard:
             )
             messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
             return
+        startup = False
         if action != "diagnose":
             rows = []
             note = ""
@@ -637,26 +722,41 @@ class Wizard:
                 rows.append((self.t("delay"), value))
                 pin = "pin_later" if action == "install" else "unchanged"
                 rows.append(("PIN", self.t("pin_yes" if settings["digest"] else pin)))
-            if not Confirmation(
-                self.root, self.t, action, f"{user}@{host}:{port}", rows, note
-            ).result:
+            dialog = Confirmation(
+                self.root,
+                self.t,
+                action,
+                f"{user}@{host}:{port}",
+                rows,
+                note,
+                has_pin=bool(settings and settings["digest"]),
+                boot_choice=self.boot_choice,
+            )
+            if not dialog.result:
                 return
+            startup = dialog.startup
+            if action == "install":
+                self.boot_choice = True if startup else None
+            elif action == "update":
+                self.boot_choice = startup
         if settings:
             self.fields["timeout"].set("")
             self.fields["pin"].set("")
             self.fields["repeat"].set("")
         args = (action, host, user, port, f["password"], f["sudo"], self.variant, settings)
-        if action == "prepare":
+        if action in ("prepare", "backup"):
             backup = self.copy_dialog(True)
             if not backup:
                 return
             args += (backup,)
-        self.fields["password"].set("")
-        self.fields["sudo"].set("")
+        self.report_target = host, user, port
         self.choose(tab="report", last=action, busy=True, result="busy", detail="")
         screen = self.screen if action in ("install", "language") else None
         threading.Thread(
-            target=self.worker, args=args, kwargs={"screen": screen}, daemon=True
+            target=self.worker,
+            args=args,
+            kwargs={"screen": screen, "startup": startup},
+            daemon=True,
         ).start()
         self.root.after(70, self.poll)
 
@@ -665,10 +765,15 @@ class Wizard:
         self.messages.put(("trust", (name, algorithm, fingerprint, answer)))
         return answer.get()
 
-    def worker(self, action, *args, screen=None):
+    def worker(self, action, *args, screen=None, startup=False):
         try:
-            log = installer.run(self.keys, self.trust, action, *args, screen=screen)
-            self.messages.put((action + "_ok", log))
+            log = installer.run(
+                self.keys, self.trust, action, *args, screen=screen, startup=startup
+            )
+            if isinstance(log, installer.UpdateResult):
+                self.messages.put(log)
+            else:
+                self.messages.put(("startup_ok" if startup else action + "_ok", log))
         except installer.Problem as error:
             key = str(error)
             if action == "diagnose" and key in ("interrupted", "unconfirmed", "remote"):
@@ -697,11 +802,20 @@ class Wizard:
             )
             self.root.after(70, self.poll)
         else:
+            if key in ("auth", "changed", "known_hosts"):
+                self.fields["password"].set("")
+                self.fields["sudo"].set("")
+            if key == "sudo_error":
+                self.fields["sudo"].set("")
+            if key in ("disable_boot_ok", "prepare_ok", "remove_ok", "rollback_ok", "install_ok"):
+                self.boot_choice = None
+            elif key in ("enable_boot_ok", "startup_ok", "boot_only_ok"):
+                self.boot_choice = True
             if key == "prepare_ok" and not messagebox.askyesno(
                 self.t("firmware"), self.t("panel_question"), default="no", parent=self.root
             ):
                 key = "panel_unconfirmed"
-            if key in ("install_ok", "settings_ok"):
+            if key in ("install_ok", "startup_ok", "settings_ok"):
                 self.from_copy = False
             self.choose(result=key, detail=detail, busy=False)
 

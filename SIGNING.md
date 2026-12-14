@@ -16,7 +16,7 @@ After onboarding, a reviewed version tag must match [VERSION](VERSION). The appr
 
 ## Privacy
 
-Child Lock has no telemetry, analytics or automatic update checks. Previewing a screen works offline. The installer uses SSH to contact the host you specify when you request an operation. It sends setup files, settings and authentication data as needed for that operation. Windows setup reads local SSH host keys and can use an SSH agent or key files. It does not save your SSH or sudo password.
+Child Lock has no telemetry, analytics or automatic update checks. Previewing a screen works offline. The installer uses SSH to contact the host you specify when you request an operation. It sends setup files, settings and authentication data as needed for that operation. Windows setup reads local SSH host keys and can use an SSH agent or key files. It keeps SSH and sudo passwords in memory for this window and connection only. Changing the host, port or username or closing setup clears both fields. The application does not write passwords to disk.
 
 The Q2 stores a salted PIN verifier and settings locally. The screen reads print status from Moonraker on the printer, including the job name. The optional STOP control sends a request to that local service. No printer data is sent to GitHub, SignPath or the project maintainers by the application.
 
@@ -28,6 +28,6 @@ You choose where to save diagnostic reports and encrypted preferences backups. R
 
 За код, ревью внешних изменений и будущее ручное подтверждение каждой подписи отвечает [MyrZiKus](https://github.com/MyrZiKus). Планируем подписывать только установщик Windows x64, собранный в GitHub Actions по проверенному тегу.
 
-Программа не собирает телеметрию. Предпросмотр работает без сети. По вашей команде установщик подключается к указанному принтеру по SSH. Установщик Windows не сохраняет пароли SSH и sudo. Настройки и данные для проверки PIN хранятся на Q2. Статус печати и команда «Стоп» обрабатываются локально через Moonraker. Программа не передаёт сведения о принтере разработчикам, GitHub или SignPath.
+Программа не собирает телеметрию. Предпросмотр работает без сети. По вашей команде установщик подключается к указанному принтеру по SSH. Установщик Windows хранит пароли SSH и sudo только в памяти окна. При смене адреса, порта, пользователя или закрытии окна поля очищаются. Программа не записывает пароли на диск. Настройки и данные для проверки PIN хранятся на Q2. Статус печати и команда «Стоп» обрабатываются локально через Moonraker. Программа не передаёт сведения о принтере разработчикам, GitHub или SignPath.
 
 Вы сами выбираете, куда сохранить отчёт и зашифрованную копию настроек. В отчёте могут быть версии программ и сведения об оборудовании. В копии нет PIN и данных для его проверки. Перед публикацией проверяйте содержимое отчёта.
