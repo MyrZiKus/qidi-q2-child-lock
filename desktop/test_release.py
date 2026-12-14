@@ -1,6 +1,7 @@
 """Offline tests of the source-to-Windows release handoff."""
 
 import hashlib
+import re
 from zipfile import ZipFile
 
 import installer
@@ -8,6 +9,41 @@ import package
 import pytest
 import release
 import setup_q2
+
+
+def test_only_a_matching_tag_push_gets_the_release_name():
+    tag = "v" + release.VERSION
+    name = "QidiChildLock-" + release.VERSION
+    sha = "0123456789abcdef" * 2 + "01234567"
+    assert release.artifact_name("push", "tag", tag, sha) == name
+    for kind, ref, label in [
+        ("branch", "main", "main"),
+        ("branch", "codex/new-build", "codex-new-build"),
+        ("branch", "тест", "ref"),
+        ("tag", tag, tag),
+    ]:
+        result = release.artifact_name("workflow_dispatch", kind, ref, sha)
+        assert result == f"{name}-test-{label}-{sha[:12]}"
+    for event, kind, ref, commit in [
+        ("push", "tag", "v0.0.0-invalid", sha),
+        ("push", "branch", "main", sha),
+        ("workflow_dispatch", "branch", "main", "broken"),
+        ("pull_request", "branch", "main", sha),
+    ]:
+        with pytest.raises(ValueError):
+            release.artifact_name(event, kind, ref, commit)
+
+
+def test_build_lock_pins_each_windows_wheel():
+    lock = setup_q2.ROOT / "desktop/requirements-build.txt"
+    names = set()
+    for line in lock.read_text(encoding="ascii").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        match = re.fullmatch(r"([a-z0-9-]+)==[\w.]+ --hash=sha256:[a-f0-9]{64}", line)
+        assert match and match[1] not in names
+        names.add(match[1])
+    assert {"paramiko", "cryptography", "pyinstaller", "pytest"} <= names
 
 
 def test_single_version(capsys):

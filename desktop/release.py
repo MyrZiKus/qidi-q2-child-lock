@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,18 @@ EXE = WINDOWS_NAME + ".exe"
 def check_ref(kind, name):
     if kind == "tag" and name != "v" + VERSION:
         raise ValueError(f"Expected tag v{VERSION}, got {name!r}")
+
+
+def artifact_name(event, kind, ref, sha):
+    check_ref(kind, ref)
+    base = f"QidiChildLock-{VERSION}"
+    if event == "push" and kind == "tag":
+        return base
+    if event != "workflow_dispatch" or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Unexpected artifact source")
+    # Branch names can include slashes and shell metacharacters.
+    label = re.sub(r"[^a-zA-Z0-9._-]+", "-", ref)[:64].strip("-.") or "ref"
+    return f"{base}-test-{label}-{sha[:12]}"
 
 
 def verify_pair(folder, name):
@@ -129,10 +142,14 @@ def build_windows(source, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("source", "windows", "verify"))
+    parser.add_argument("step", choices=("source", "windows", "verify", "artifact-name"))
     parser.add_argument("--out", type=Path, default=ROOT / "dist" / "release-build")
     args = parser.parse_args()
-    check_ref(os.environ.get("GITHUB_REF_TYPE"), os.environ.get("GITHUB_REF_NAME"))
+    kind, ref = os.getenv("GITHUB_REF_TYPE", ""), os.getenv("GITHUB_REF_NAME", "")
+    if args.step == "artifact-name":
+        print(artifact_name(os.getenv("GITHUB_EVENT_NAME"), kind, ref, os.getenv("GITHUB_SHA", "")))
+        return
+    check_ref(kind, ref)
     source = args.out.resolve() / "source"
     output = args.out.resolve() / "release"
     if args.step == "source":

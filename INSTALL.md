@@ -33,7 +33,8 @@ To build the standalone EXE on Windows with Python 3.13 and Tk, run these comman
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r desktop/requirements-build.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r desktop/requirements-build.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe desktop/build_windows.py
 ```
 

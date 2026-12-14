@@ -8,7 +8,7 @@ Use the same reviewed revision on both machines. [VERSION](VERSION) supplies the
 
 Linux assembles a source ZIP and tests its extracted contents. Windows validates that archive against its checkout, runs the desktop tests and builds the unsigned x64 EXE from the extracted sources. A hidden startup test checks the embedded version, installer payload and local backup handling.
 
-Manual and tag runs upload the five files below as the `QidiChildLock-<version>` workflow artifact. Pull requests use a temporary source artifact for the Windows job. The workflow has read-only repository access. It never creates a tag, publishes a GitHub Release, signs the executable or connects to a printer.
+Only a push of a matching version tag produces the `QidiChildLock-<version>` workflow artifact. Manual runs use `QidiChildLock-<version>-test-<ref>-<commit>`, even when run against a tag. The ref is sanitized and the commit is the first 12 hexadecimal characters of the Git SHA. Keep this name when sharing a test build. The five files inside use the same names in either case. Pull requests use a temporary source artifact for the Windows job. The workflow has read-only repository access. It never creates a tag, publishes a GitHub Release, signs the executable or connects to a printer.
 
 ## Local build
 
@@ -21,11 +21,12 @@ python -m pip install pytest==8.4.2 ruff==0.17.7
 python desktop/release.py source
 ```
 
-On Windows with x64 Python 3.13 and Tk, run
+On Windows with x64 CPython 3.13 and Tk, start with a fresh virtual environment. The [build lock](desktop/requirements-build.txt) pins the direct and transitive dependencies to specific Windows or platform-independent wheels.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r desktop/requirements-build.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r desktop/requirements-build.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe desktop/release.py windows
 .\.venv\Scripts\python.exe desktop/release.py verify
 ```
@@ -35,6 +36,14 @@ The default output directory is `dist/release-build`. The `release` subdirectory
 - `qidi-q2-child-lock-<version>.zip` and its `.zip.sha256` file
 - `QidiChildLock-<version>-Windows.exe` and its `.exe.sha256` file
 - `SHA256SUMS` with both digests, ZIP first
+
+## Updating Windows dependencies
+
+1. Resolve the intended versions of Paramiko, cryptography, PyInstaller and pytest in a new CPython 3.13 x64 virtual environment. Use binary wheels only. Review the dependency changes with `python -m pip freeze --all --exclude pip`.
+2. Download the pinned wheels into an empty directory with `python -m pip download --only-binary=:all: -r versions.txt -d wheels` using the reviewed list as `versions.txt`. Check the package sources and compare the SHA-256 of every wheel with the release metadata. Record each reviewed version and wheel digest in `desktop/requirements-build.txt`.
+3. Install from the updated lock in another fresh environment with the commands above. Run both build stages and verify the checksums. If a wheel is missing or the hash differs, investigate before updating the lock.
+
+These hashes cover the Windows build dependencies. Python, the runner image and the build environment can still affect the EXE digest. Record the checksum for each build.
 
 ## Verify a download
 
