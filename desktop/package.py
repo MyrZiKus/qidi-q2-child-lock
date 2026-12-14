@@ -25,6 +25,8 @@ PUBLIC = (
     "desktop/build_windows.py",
     "desktop/test_installer.py",
     "desktop/test_maintenance.py",
+    "desktop/test_diagnostics.py",
+    "desktop/test_firmware.py",
     "desktop/on_q2.py",
     "desktop/package.py",
     "desktop/test_setup.py",

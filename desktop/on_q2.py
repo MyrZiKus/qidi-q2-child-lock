@@ -97,9 +97,9 @@ def save_settings(config, settings):
     print("Settings verified.")
 
 
-def execute(action, variant, root, settings=None):
+def execute(action, variant, root, settings=None, *, stream=False):
     commands = {
-        "diagnose": ["scripts/diagnose.sh"],
+        "diagnose": None,
         "check": ["scripts/install.sh"],
         "install": [
             "scripts/install.sh",
@@ -109,12 +109,17 @@ def execute(action, variant, root, settings=None):
         "settings": None,
         "update": None,
         "rollback": None,
+        "snapshot": None,
+        "prepare": None,
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
     if action == "settings" and settings is None:
         raise ValueError("Missing settings")
-    if settings is not None:
+    if action in ("snapshot", "prepare"):
+        if not stream or (action == "prepare") != (settings is not None):
+            raise ValueError("Invalid preparation request")
+    elif settings is not None:
         if action not in ("settings", "install"):
             raise ValueError("Unexpected settings")
         sys.path.insert(0, str(root / "src"))
@@ -125,15 +130,32 @@ def execute(action, variant, root, settings=None):
             check = dict(settings, timeout=config.DEFAULT["timeout"])
         if config.validate(check)["auto"]:
             raise ValueError("Auto-lock must stay disabled")
-    if action != "diagnose":
-        if platform.machine() != "aarch64":
-            raise ValueError("Requires Q2 ARM64")
-        package = subprocess.check_output(
-            ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
-        )
-        if package.strip() != "install ok installed":
-            raise ValueError("Q2 firmware package missing")
-        check_idle()
+    if action == "diagnose":
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import diagnostics
+        import inspection
+
+        report = inspection.collect(root)
+        print(diagnostics.PREFIX + json.dumps(report) if stream else diagnostics.render(report, 1))
+        return
+    if platform.machine() != "aarch64":
+        raise ValueError("Requires Q2 ARM64")
+    package = subprocess.check_output(
+        ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
+    )
+    if package.strip() != "install ok installed":
+        raise ValueError("Q2 firmware package missing")
+    check_idle()
+    if action in ("snapshot", "prepare"):
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import firmware
+        import recovery
+
+        if action == "snapshot":
+            print(recovery.PREFIX + json.dumps(firmware.snapshot(root)))
+        else:
+            firmware.prepare(root, settings, check_idle, require_inactive)
+        return
     if action in ("update", "rollback"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import maintenance
@@ -171,6 +193,23 @@ def execute(action, variant, root, settings=None):
         save_settings(config, settings)
 
 
+def execute_locked(
+    action, variant, root, settings, *, stream, lock_path=Path("/run/qidi-child-lock-setup.lock")
+):
+    # Even the first diagnostic after boot must serialize with replacements.
+    import fcntl
+
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Setup already running") from None
+        execute(action, variant, root, settings, stream=stream)
+    finally:
+        os.close(fd)
+
+
 if __name__ == "__main__":
     if os.geteuid() != 0 or sys.version_info < (3, 9):
         sys.exit("Requires root and Python 3.9+ on Q2")
@@ -182,15 +221,9 @@ if __name__ == "__main__":
                 print("Q2-READY", flush=True)
                 settings = json.loads(sys.stdin.buffer.readline(2048))
             unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
-            # Serialize desktop operations, including after a client disconnect.
-            import fcntl
-
-            with open("/run/qidi-child-lock-setup.lock", "a") as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    raise ValueError("Setup already running") from None
-                execute(sys.argv[2], sys.argv[3], directory, settings)
+            execute_locked(
+                sys.argv[2], sys.argv[3], directory, settings, stream=sys.argv[4:] == ["stream"]
+            )
             if sys.argv[4:] == ["stream"]:
                 print("Q2-DONE", flush=True)
     except (

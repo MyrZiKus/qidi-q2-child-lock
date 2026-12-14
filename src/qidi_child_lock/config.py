@@ -86,16 +86,10 @@ PROFILE_FIELDS = {
 }
 
 
-def profile(data, version, stage):
+def profile_options(data, stage):
     # Reject stale profiles instead of inheriting approval across schema changes.
     if type(data) is not dict or data.keys() - PROFILE_FIELDS:
         raise ValueError("Unsupported profile fields")
-    if (
-        not version
-        or not re.fullmatch(r"[0-9][0-9A-Za-z.+:~-]{1,63}", version)
-        or data.get("firmware") != version
-    ):
-        raise ValueError("Unverified firmware")
     mode = data.get("mode", "cold-idle")
     if type(data.get("stop_button", False)) is not bool:
         raise ValueError("Invalid stop button option")
@@ -106,11 +100,32 @@ def profile(data, version, stage):
         stage != "daemon" or mode != "continuous" or data.get("stop_button") is not True
     ):
         raise ValueError("Panel STOP opt-in requires the continuous daemon with STOP enabled")
+    if mode not in ("cold-idle", "continuous"):
+        raise ValueError("Unknown lock mode")
+    return mode, allow_panel_stop
+
+
+def validate_matrix(m):
+    if (
+        type(m) is not list
+        or len(m) != 6
+        or not all(type(v) in (float, int) and math.isfinite(v) and abs(v) <= 5000 for v in m)
+        or abs(m[0] * m[4] - m[1] * m[3]) < 0.0001
+    ):
+        raise ValueError("Unverified touch or display")
+
+
+def profile(data, version, stage):
+    mode, allow_panel_stop = profile_options(data, stage)
+    if (
+        not version
+        or not re.fullmatch(r"[0-9][0-9A-Za-z.+:~-]{1,63}", version)
+        or data.get("firmware") != version
+    ):
+        raise ValueError("Unverified firmware")
     # Exclusive grabs consume stock STOP touches. The opt-in selects the overlay STOP instead.
     if not allow_panel_stop and data.get("emergency_route_verified") is not True:
         raise ValueError("Unverified access to stock emergency controls")
-    if mode not in ("cold-idle", "continuous"):
-        raise ValueError("Unknown lock mode")
     if stage == "local-test" and mode != "continuous":
         raise ValueError("Local trial requires a qualified continuous profile")
     if mode == "continuous" and (
@@ -120,13 +135,9 @@ def profile(data, version, stage):
         raise ValueError("Continuous operation has not been qualified")
     if stage == "poc":
         return data
-    m = data["matrix"]
+    validate_matrix(data["matrix"])
     if (
-        type(m) is not list
-        or len(m) != 6
-        or not all(type(v) in (float, int) and math.isfinite(v) and abs(v) <= 5000 for v in m)
-        or abs(m[0] * m[4] - m[1] * m[3]) < 0.0001
-        or type(data["plane"]) is not int
+        type(data["plane"]) is not int
         or not 0 < data["plane"] < 2**32
         or data["input_verified"] is not True
         or (stage != "display-test" and data["overlay_verified"] is not True)

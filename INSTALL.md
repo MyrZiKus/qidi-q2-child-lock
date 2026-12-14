@@ -61,7 +61,7 @@ Remote actions require SSH and sudo on the Q2. OpenSSH may prompt twice for logi
 
 | Menu | Action |
 |---|---|
-| 2 · Diagnose | Read metadata without opening the touchscreen or display. No installed files or service changes. |
+| 2 · Diagnose | Print the diagnostic report without opening the touchscreen or display. No installed files or service changes. |
 | 3 · Check | On a supervised cold, idle Q2, query input capabilities and DRM access. The cursor fallback uses TEST_ONLY. No touch capture or visible image. |
 | 4 · Install | Choose the variant. Repeat the checks, copy the files and verify their contents and disabled service state. |
 | 5 · Remove | Delete the managed installation, PIN verifier, profile and local backups. |
@@ -99,6 +99,38 @@ Hold one finger inside the button until the ring fills. Releasing early, leaving
 - **Отправляем…** (sending) means one local request is pending. Repeated taps during that request do not create more requests.
 - **Запрос принят** (accepted) means Moonraker replied successfully. Verify the physical machine independently.
 - **Нет ответа** (no acknowledgement) means the result is unknown. A delayed request may still take effect. Use independent emergency controls when needed. The guard never retries automatically.
+
+## Diagnostic report
+
+Select **Printer details** on Windows. The **Report** tab shows the result in Russian or English. Changing the language redraws the same result without reconnecting. Use **Save report** to write just the report to a UTF-8 text file. The console command `diagnose` prints the English report. SSH prompts and terminal banners may contain identifying information, so share only the report itself.
+
+After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mismatch requires fresh hardware checks. An unchanged version cannot rule out driver or client changes. The report accepts package versions with revision suffixes and hides address-like values. It omits usernames, SSH fingerprints, credentials, PIN data, job names and raw device strings.
+
+Diagnostics uses the same temporary setup lock in `/run` as installation and updates, even on the first run after boot. If another operation holds the lock, wait for it to finish and try again.
+
+- **Checks in progress** means the firmware matches but the profile still needs hardware checks. You can back up preferences before a firmware change. Complete qualification before enabling the service.
+- **Program files** compares the installation with this package. Differences can indicate another version. An incomplete layout requires inspection before making changes.
+- **Program backup** and **Pending replacement** describe the private copies on the printer. Validation checks the file list and checksum. Rollback still requires a supported layout, an inactive and disabled guard, cold idle and a successful probe.
+- **Lock service** and **Startup** show separate systemd properties. An active unit cannot confirm a locked touchscreen. Moonraker and Klipper entries show service state only. The report never queries print data or triggers a hardware probe.
+
+Use the installer for the shareable report. The standalone `scripts/diagnose.sh` remains a separate low-level tool whose raw output can include local paths.
+
+## Prepare for a Q2 firmware change
+
+The Windows wizard offers an optional preparation step for a managed installation. It never downloads, installs or rolls back Q2 firmware. The ordinary **Update** and **Roll back** buttons replace Child Lock files only.
+
+1. Keep a trusted offline copy of the installer. Supervise a cold, idle printer and prevent remote starts. Enter connection details and open **Versions → Q2 firmware**. Review the current installation in **Printer details**. An active service alone cannot establish that the panel is locked.
+2. Select **Back up and disable Child Lock** only when ready to leave the screen unlocked. Confirm the printer and action. Select a new `.q2lock` file on your computer and enter a separate passphrase of at least 12 characters twice. Keep the passphrase separately. Existing files are never overwritten.
+3. Setup verifies that the encrypted file can be read back before requesting any service changes over the same SSH connection. The Q2 checks the saved preferences and environment again, checks for cold idle, stops and disables Child Lock, resets any existing profile to an unverified preset and checks that the stock client is running. It leaves the installed PIN and delay untouched.
+4. Verify the stock panel image and touch response in person. If access or completion is uncertain, stop here and inspect the printer. An interrupted operation could leave the guard disabled. Keep supervising the printer.
+
+The encrypted file uses scrypt and AES-256-GCM on the computer. It includes the delay, screen choice, previous auto-lock preference and a limited environment summary. It excludes the PIN, verifier, SSH identity, credentials, calibration and hardware approvals. The passphrase stays on the computer. This is separate from the diagnostic text report and from the program backup stored on the Q2.
+
+### After the printer restarts
+
+Run **Printer details** again. Choose **Compare backup** in the report to compare firmware, numeric kernel and Python versions, architecture, Goodix detection and display geometry. The comparison uses the report currently displayed. Choose the correct printer's file because the backup has no device identifier. Matching entries cannot establish that drivers, the stock client or emergency access are unchanged.
+
+If the installation survived, inspect its settings and leave it disabled until the [hardware checklist](README.md#physical-qualification-checklist) is complete. Investigate partial installations before making changes. For a clean reinstall, **Versions → Q2 firmware → Load preferences** fills the delay and screen choice locally. Supply a new PIN, check compatibility and confirm installation separately. The saved auto-lock preference is informational. Activation and auto-lock require separate deliberate steps.
 
 ## Update and rollback
 

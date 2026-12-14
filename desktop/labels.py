@@ -21,6 +21,87 @@ TEXT = {
     "back": ("Вернуться к подключению", "Back to connection"),
     "options": ("Настройки", "Settings"),
     "versions": ("Версии", "Versions"),
+    "firmware": ("Прошивка Q2", "Q2 firmware"),
+    "before_fw": ("Перед сменой прошивки", "Before changing firmware"),
+    "before_note": (
+        "Сохраните защищённую копию на компьютере. Локер будет выключен. Установщик не меняет прошивку Q2.",
+        "Save an encrypted copy on this computer. Child Lock will be disabled. Setup never changes Q2 firmware.",
+    ),
+    "prepare": ("Сохранить копию и отключить локер", "Back up and disable Child Lock"),
+    "after_fw": ("После перезагрузки", "After restarting the printer"),
+    "after_note": (
+        "Проверьте принтер и сравните версии с копией. Для новой установки можно загрузить тайм-аут и вариант экрана. Новый PIN задайте отдельно.",
+        "Check the printer and compare versions with the backup. For a fresh install, load the delay and screen variant, then set a new PIN.",
+    ),
+    "load_copy": ("Загрузить настройки", "Load preferences"),
+    "compare_copy": ("Сравнить с копией", "Compare backup"),
+    "copy_name": ("Копия настроек Q2", "Q2 preferences backup"),
+    "previous_auto": ("Прежний режим автоблокировки", "Previous auto-lock setting"),
+    "copy_password": (
+        "Пароль копии, минимум 12 символов",
+        "Backup passphrase, at least 12 characters",
+    ),
+    "copy_repeat": ("Повторите пароль копии", "Repeat the backup passphrase"),
+    "copy_mismatch": (
+        "Введите одинаковые пароли длиной от 12 символов.",
+        "Enter matching passphrases of at least 12 characters.",
+    ),
+    "copy_exists": (
+        "Файл уже существует. Выберите другое имя для новой копии.",
+        "This file already exists. Choose a different name for the new backup.",
+    ),
+    "copy_failed": (
+        "Не удалось создать и проверить копию. Выберите новое имя файла. Локер не изменён.",
+        "Could not create and verify the backup. Use a new filename. Child Lock was left unchanged.",
+    ),
+    "copy_bad": (
+        "Не удалось открыть копию. Проверьте файл и пароль.",
+        "Cannot open the backup. Check the file and passphrase.",
+    ),
+    "copy_loaded": (
+        "Тайм-аут и вариант экрана загружены только в форму. При новой установке задайте PIN. Автоблокировка не включится автоматически.",
+        "Delay and screen variant loaded into the form only. Set a PIN for a fresh installation. Auto-lock will remain off.",
+    ),
+    "need_pin": (
+        "Для переустановки по копии задайте новый PIN.",
+        "Set a new PIN for a fresh install from backup.",
+    ),
+    "comparison": (
+        "Слева данные из копии, справа — последний отчёт. Даже при совпадении повторите аппаратные проверки.",
+        "Backup on the left, last report on the right. Repeat hardware checks even if all entries match.",
+    ),
+    "prepare_question": (
+        "Сохранить копию без PIN, остановить Child Lock, отключить автозапуск и сбросить калибровку и аппаратные подтверждения? Экран останется без блокировки. Прошивка не изменится.",
+        "Save a backup without the PIN, stop Child Lock, disable startup and reset calibration and hardware approvals? The screen will be unlocked. Firmware will stay unchanged.",
+    ),
+    "prepare_ok": (
+        "Копия проверена. Локер и автозапуск выключены. Прошивка не менялась. После перезагрузки выполните диагностику.",
+        "Backup verified. Child Lock and startup disabled. Firmware unchanged. Run diagnostics after reboot.",
+    ),
+    "panel_question": (
+        "Блокировка отключена. Проверьте штатную панель на самом Q2. Изображение видно и сенсор отвечает?",
+        "Child Lock is disabled. Check the stock panel on the Q2. Is the image visible and does touch respond?",
+    ),
+    "panel_unconfirmed": (
+        "Локер отключён. Работа штатного экрана не подтверждена. Не начинайте обновление прошивки.",
+        "Child Lock is disabled. Stock panel operation unconfirmed. Do not start a firmware update.",
+    ),
+    "prepare_changed": (
+        "Состояние изменилось после создания копии. Повторите диагностику.",
+        "State changed after backup. Run diagnostics again.",
+    ),
+    "prepare_invalid": (
+        "Нельзя подтвердить параметры Q2. Проверьте отчёт диагностики.",
+        "Cannot verify Q2 parameters. Review the diagnostic report.",
+    ),
+    "prepare_incomplete": (
+        "Подготовка не подтверждена. Локер может быть отключён. Не обновляйте прошивку. Проверьте штатную панель и службу.",
+        "Preparation unconfirmed. Child Lock may be disabled. Do not update firmware. Check the stock panel and service.",
+    ),
+    "fw_notice": (
+        "После подготовки блокировка будет отключена.",
+        "Preparation leaves Child Lock disabled.",
+    ),
     "update": ("Обновить", "Update"),
     "rollback": ("Откатить", "Roll back"),
     "update_title": ("Обновление из пакета {}", "Update from package {}"),
@@ -44,6 +125,19 @@ TEXT = {
         "Leave the SSH password blank to use an SSH agent or default keys in ~/.ssh. Passwords are never saved.",
     ),
     "diagnose": ("Сведения о принтере", "Printer details"),
+    "save_report": ("Сохранить отчёт", "Save report"),
+    "diagnose_unknown": (
+        "Нет ответа по SSH. Состояние принтера неизвестно. Проверьте адрес и сеть.",
+        "No SSH response. Printer state unknown. Check the address and network.",
+    ),
+    "save_error": (
+        "Не удалось сохранить отчёт. Проверьте права на папку.",
+        "Could not save report. Check folder permissions.",
+    ),
+    "invalid_report": (
+        "Получен неполный или некорректный отчёт. Состояние принтера неизвестно.",
+        "Report incomplete or invalid. Printer state unknown.",
+    ),
     "check": ("Проверить совместимость", "Check compatibility"),
     "install": ("Установить", "Install"),
     "settings": ("Применить к установленной версии", "Apply to existing installation"),
