@@ -1,0 +1,249 @@
+"""Exercise the hardware wizard with simulated Linux devices only."""
+
+import subprocess
+import sys
+import time
+from unittest.mock import Mock
+
+import maintenance as m
+import on_q2
+import pytest
+from test_firmware import device as device
+from test_firmware import printer as printer
+from test_firmware import ready as ready
+
+from qidi_child_lock import config
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux hardware runner")
+if sys.platform == "linux":
+    import qualification as q
+
+IDENTITY = [1, 0, 0, 0, 1, 0]
+
+
+@pytest.fixture
+def installed(ready, monkeypatch):
+    for name, (path, mode) in m.layout(ready).items():
+        path.write_bytes((ready / name).read_bytes())
+        path.chmod(mode)
+    monkeypatch.setattr(q.runtime, "platform_check", lambda: "01.01.02.01-1")
+    monkeypatch.setattr(q.display, "probe", lambda: (80, [75, 69], "overlay"))
+    monkeypatch.setattr(q.touch, "Touch", lambda: Mock(path="event3"))
+    monkeypatch.setattr(
+        q.inspection,
+        "service",
+        lambda name: (
+            ("inactive", "enabled") if name == "qidi-child-lock" else ("active", "enabled")
+        ),
+    )
+    monkeypatch.setattr(q, "trial", Mock(return_value=IDENTITY))
+    monkeypatch.setattr(q, "prompt", Mock(side_effect=["targets", "keys", "panel"]))
+    return ready
+
+
+@pytest.mark.parametrize("route", ["panel", "stock"])
+@pytest.mark.parametrize("startup", ["off", "auto", "manual"])
+def test_profile_after_two_trials_and_explicit_choice(
+    installed, monkeypatch, route, startup, capsys
+):
+    config.PROFILE.unlink()
+    if startup == "off":
+        monkeypatch.setattr(
+            q.inspection,
+            "service",
+            lambda name: (
+                ("inactive", "disabled") if name == "qidi-child-lock" else ("active", "enabled")
+            ),
+        )
+    if startup == "manual":
+        config.write(dict(config.read(config.CONFIG), auto=False))
+    old = config.CONFIG.read_bytes()
+
+    def approve(stage, info, choices):
+        assert not config.PROFILE.exists()
+        assert info == ("01.01.02.01-1", 69, startup)
+        assert q.trial.call_count == ("targets", "keys", "save").index(stage)
+        return route if stage == "save" else stage
+
+    q.prompt.side_effect = approve
+    on_q2.execute("hardware", "standard", installed, stream=True)
+    data = config.profile(config.read(config.PROFILE), "01.01.02.01-1", "daemon")
+    assert data["plane"] == 69 and data["matrix"] == IDENTITY
+    assert data["input_verified"] and data["overlay_verified"]
+    assert not data["active_states_verified"]
+    assert data["emergency_route_verified"] is (route == "stock")
+    assert data["allow_continuous_with_panel_stop"] is (route == "panel")
+    assert data["stop_button"] is (route == "panel")
+    assert (data["mode"] == "continuous") is (route == "panel")
+    assert q.trial.call_args.args[2:] == (69, IDENTITY)
+    assert config.CONFIG.read_bytes() == old and on_q2.check_idle.call_count == 4
+    subprocess.run.assert_not_called()
+    assert capsys.readouterr().out == f"Q2-QUALIFIED {route} {startup}\n"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "first",
+        "second",
+        "save",
+        "cold",
+        "changed",
+        "failed",
+        "pending",
+        "active",
+        "wrong_build",
+        "no_pin",
+        "late_failure",
+    ],
+)
+def test_no_approval_on_failure(installed, monkeypatch, case):
+    old = config.PROFILE.read_bytes()
+    if case in ("first", "second", "save"):
+        q.prompt.side_effect = ["targets", "keys"][: ("first", "second", "save").index(case)] + [
+            ValueError()
+        ]
+    elif case == "changed":
+        monkeypatch.setattr(q.runtime, "platform_check", Mock(side_effect=["1.2"] * 3 + ["1.3"]))
+    elif case == "failed":
+        q.trial.side_effect = [IDENTITY, ValueError()]
+    elif case == "pending":
+        (m.APP / ".pending.json").touch()
+    elif case == "active":
+        monkeypatch.setattr(q.inspection, "service", lambda name: ("active", "enabled"))
+    elif case == "cold":
+        on_q2.check_idle.side_effect = [None, None, None, ValueError()]
+    elif case == "wrong_build":
+        m.CLI.write_text("changed")
+    elif case == "no_pin":
+        config.write(config.DEFAULT)
+    elif case == "late_failure":
+        write = m.atomic_write
+
+        def fail(path, data, mode):
+            write(path, data, mode)
+            if data.encode() != old:
+                raise OSError()
+
+        monkeypatch.setattr(m, "atomic_write", fail)
+    with pytest.raises(ValueError):
+        on_q2.execute("hardware", "stop", installed, stream=True)
+    assert config.PROFILE.read_bytes() == old
+    if case in ("first", "pending", "active", "wrong_build", "no_pin"):
+        q.trial.assert_not_called()
+    subprocess.run.assert_not_called()
+
+
+def test_calibration_affine_and_outliers():
+    points = [(800 - y * 2, x * 3 + y) for x, y in q.TARGETS]
+    taps = [(p, p) for p in points]
+    matrix = q.calibration(taps)
+    for p, want in zip(points, q.TARGETS):
+        assert q.ui.screen_point(p, matrix) == pytest.approx(want)
+    for bad in (
+        taps[:-1],
+        taps[:1] * 5,
+        taps[:-1] + taps[:1],
+        taps[1:] + taps[:1],
+        [((0, 0), points[0])] + taps[1:],
+    ):
+        with pytest.raises(ValueError):
+            q.calibration(bad)
+
+
+@pytest.mark.parametrize("stage", ["targets", "keys", "wrong_key", "lost"])
+def test_real_trial_loop_with_synthetic_events(monkeypatch, stage):
+    points = list(q.TARGETS) if stage == "targets" else [(248, 40), (424, 104), (336, 232)]
+    if stage == "wrong_key":
+        points[1] = (248, 40)
+
+    def read():
+        if not points:
+            return []
+        x, y = points.pop(0)
+        return [
+            (3, 57, 1),
+            (3, 53, x),
+            (3, 54, y),
+            (1, 330, 1),
+            (0, 0, 0),
+            (3, 57, -1),
+            (1, 330, 0),
+            (0, 0, 0),
+        ]
+
+    def grab(device, stamp):
+        device.frames = q.touch.Frames(0, [0, 0], [0, 0])
+
+    monkeypatch.setattr(q.runtime.InputOwner, "grab", grab)
+    device = q.TrialInput.__new__(q.TrialInput)
+    device.read = read
+    device.clear = lambda: True
+    device.pending = lambda: False
+    device.release, device.close, device.renew = Mock(), Mock(), Mock()
+    monkeypatch.setattr(q, "TrialInput", lambda: device)
+    frames = []
+    monkeypatch.setattr(q.display.Overlay, "show", lambda _, data: frames.append(data))
+    monkeypatch.setattr(q.display.Overlay, "paint", lambda _, data: frames.append(data))
+    for op in ("check", "prepare", "close"):
+        monkeypatch.setattr(q.display.Overlay, op, Mock())
+    guard = q.runtime.TrialGuard
+
+    def enter(self):
+        self.latest = (time.monotonic(), 2)
+        self.ready.set()
+        return self
+
+    monkeypatch.setattr(guard, "__enter__", enter)
+    if stage == "lost":
+        monkeypatch.setattr(guard, "permitted", lambda self, initial=False: initial)
+    if stage in ("lost", "wrong_key"):
+        with pytest.raises((ValueError, RuntimeError)):
+            q.bench(69, IDENTITY)
+    else:
+        matrix = q.bench(69, None if stage == "targets" else IDENTITY)
+        assert matrix == IDENTITY
+        assert len(set(frames)) == (6 if stage == "targets" else 4)
+        assert all(len(frame) == 480 * 272 * 4 for frame in frames)
+        assert frames[0] == q.picture(0, stage == "keys")
+    device.release.assert_called()
+    device.close.assert_called_once()
+
+
+def test_child_timeout_or_invalid_reply(ready):
+    for response in ("null", "[]", "[1,0,10,0,1,0]", subprocess.TimeoutExpired("trial", 23)):
+        subprocess.check_output.side_effect = [response]
+        with pytest.raises(ValueError, match=q.ERROR):
+            q.trial(ready, 100, 69, IDENTITY)
+        assert subprocess.check_output.call_args.kwargs["pass_fds"] == (100,)
+
+
+def test_guided_prompt_over_pipe_without_eof():
+    import select
+
+    import setup_q2
+
+    # Exercise the actual isolated child import and the live stdin handshake.
+    code = (
+        "import sys; sys.path[:0]=['desktop','src']; import qualification as q; "
+        "info=('1.2',69,'auto'); "
+        "q.prompt('targets',info,('targets',)); q.prompt('keys',info,('keys',)); "
+        "print(q.prompt('save',info,('stock','panel')))"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-IB", "-c", code],
+        cwd=setup_q2.ROOT,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as runner:
+        try:
+            for stage in ("targets", "keys", "save"):
+                assert select.select([runner.stdout], [], [], 5)[0]
+                assert runner.stdout.readline() == f"Q2-GUIDE {stage} 1.2 69 auto\n".encode()
+                runner.stdin.write((("panel" if stage == "save" else stage) + "\n").encode())
+                runner.stdin.flush()
+            assert runner.wait(timeout=5) == 0
+            assert runner.stdout.read() == b"panel\n"
+        finally:
+            if runner.poll() is None:
+                runner.kill()

@@ -61,7 +61,11 @@ Every trial uses the local manager heartbeat. The child process keeps its indepe
 
 For `poc` and `display-test`, one background reader checks two different cold-idle samples within four seconds before the alarm starts. Every arriving sample must pass the original schema, thermal limits, state checks and 650 ms sample-age limit. The last reading is rechecked before capture. During the trial the reader can veto a grab but cannot renew it. A failed request, non-advancing timestamp, unsafe reading or elapsed sample age of 1.6 seconds ends the trial. This accommodates an observed one-second update period and about 0.22 seconds of age at receipt. A remote start can race that interval. The local input watchdog is independent of this detection delay.
 
-The separate `local-test` requires all continuous-mode qualifications, creates no status reader and has no cold-state detection. It is intended for regression checks on isolated benches with verified emergency routing. No trial changes the daemon policy or records a qualification.
+The separate `local-test` requires all continuous-mode qualifications, creates no status reader and has no cold-state detection. It is intended for regression checks on isolated benches with verified emergency routing. No CLI trial changes the daemon policy or records a qualification.
+
+Windows setup runs two supervised trials from the transferred package on a cold, idle printer with an inactive guard and a saved PIN. A single authenticated SSH channel holds the setup and panel locks. Each stage requires a separate reply within three minutes. The child inherits the panel lock, uses the trial guard, isolated input owner and ten-second alarm, and has no PIN verifier or STOP sender. Raw contacts remain on the Q2. Four corner taps fit an affine transform. Both ends of every tap, including an independent center tap, must project within 14 pixels per axis. The second trial verifies three highlighted keys using the same hit testing as the guard.
+
+The runner rechecks the installation, service states, settings, previous profile, firmware, touch device, display plane and cold-idle state before each capture and the final write. It saves a private daemon-validated profile only after successful trials and explicit owner observations. Stock routing requires independent owner evidence. Continuous operation requires separate acceptance of overlay STOP and leaves both emergency routing and active states unverified. The wizard never claims to test crash recovery, printing or emergency stop.
 
 ## Cold-idle safety policy
 

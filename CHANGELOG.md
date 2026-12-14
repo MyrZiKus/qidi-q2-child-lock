@@ -2,6 +2,7 @@
 
 ## 0.6.1 (Experimental)
 
+- Added guided Windows checks for touch calibration, keypad accuracy and stock panel restoration. The owner chooses the lock mode before saving the profile. Setup leaves the service stopped and preserves startup settings.
 - Windows updates carry the startup choice over from installation. Without an override, updates retain the Q2 startup and auto-lock settings. SSH and sudo passwords are reused only within the same window and connection target.
 - Added **Update** and **Save preferences** to Windows setup and existing installation reports. A confirmed Windows update can stop and disable a recognized guard. Saving encrypted preferences alone leaves the guard unchanged.
 - Added optional startup and auto-lock for PIN-protected installations, plus startup controls under **Settings**. Boot skips unverified profiles. Installation never starts the guard immediately.

@@ -101,6 +101,8 @@ This reads local package, kernel, OS, input, framebuffer, selected process and s
 
 ## Physical qualification checklist
 
+Windows users can open [Settings → Test screen and touch](INSTALL.md#guided-screen-and-touch-checks) after installation or update. The wizard measures touch calibration and checks the overlay. It cannot verify emergency access, crash recovery or active printing. The manual path below covers the additional bench checks.
+
 This checklist covers stock emergency routing. Keep a record of firmware version, observations and recovery before progressing. Stop on any mismatch.
 
 1. Confirm the model, package version, system Python 3.9+, ARM64, systemd, active stock client and its actual evdev and framebuffer use. Confirm there is exactly one suitable Goodix device. Exclude touch remappers, remote input injectors and competing display managers. Verify that stock emergency controls remain reachable during capture. Record the original service state. Keep a trusted offline copy of this checkout for removal.
