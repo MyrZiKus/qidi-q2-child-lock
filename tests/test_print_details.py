@@ -141,6 +141,82 @@ def test_repeat_print_requeries_same_filename(job, clock, boundary):
     assert feed.current().remaining == 8 and read.call_count == 2
 
 
+@pytest.mark.parametrize("boundary", ["duration", "complete", "new_file"])
+def test_old_panel_completion_cannot_zero_a_new_job(job, clock, boundary):
+    job["display_status"]["progress"] = 1.0
+    job["virtual_sdcard"]["progress"] = 1.0
+    feed = status.Feed(
+        lambda **kw: dict(eventtime=clock(), status=job), clock, fetch_metadata=estimate
+    )
+    feed.poll()
+    feed.estimates.worker.join(1)
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().percent == 100 and feed.current().remaining == 0
+    if boundary == "complete":
+        job["print_stats"]["state"] = "complete"
+        job["virtual_sdcard"]["is_active"] = False
+        clock.return_value += 1
+        feed.poll()
+        job["print_stats"]["state"] = "printing"
+        job["virtual_sdcard"]["is_active"] = True
+    elif boundary == "new_file":
+        job["print_stats"]["filename"] = "next.gcode"
+    else:
+        job["print_stats"]["total_duration"] = 0
+    job["virtual_sdcard"]["progress"] = 0.0
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().percent == 0 and feed.current().remaining is None
+    feed.estimates.worker.join(1)
+    for sd, panel, percent, minutes in [(0, 1, 0, 60), (0.1, 1, 10, 54), (0.1, 0.2, 20, 48)]:
+        job["virtual_sdcard"]["progress"] = sd
+        job["display_status"]["progress"] = panel
+        clock.return_value += 1
+        feed.poll()
+        assert (feed.current().percent, feed.current().remaining) == (percent, minutes)
+
+
+@pytest.mark.parametrize("bad", [None, True, float("nan"), 1.1])
+def test_unconfirmed_panel_completion_keeps_screen_without_an_eta(job, clock, bad):
+    job["display_status"]["progress"] = 1
+    job["virtual_sdcard"]["progress"] = bad
+    estimates = status.Estimates(estimate, clock)
+    status.view(job, estimates)
+    estimates.worker.join(1)
+    view = status.view(job, estimates)
+    assert ui.is_printing(view) and view.percent is None
+    assert view.remaining is None and not view.finish
+    for keypad in (False, True):
+        assert len(ui.render(job=view, keypad=keypad, stop=ui.StopState.READY)) == 480 * 272 * 4
+
+
+def test_layers_without_time_retry_until_duration_arrives(job, clock):
+    job["print_stats"]["info"] = {}
+    name = job["print_stats"]["filename"]
+    read = Mock(
+        side_effect=[
+            dict(filename=name, size=450, layer_count=123),
+            dict(filename="other", size=450, estimated_time=900, layer_count=456),
+            dict(filename=name, size=450, estimated_time=3600),
+        ]
+    )
+    estimates = status.Estimates(read, clock)
+    status.view(job, estimates)
+    estimates.worker.join(1)
+    for count in (1, 2):
+        clock.return_value += 29
+        view = status.view(job, estimates)
+        assert read.call_count == count and view.layers == 123 and view.remaining is None
+        clock.return_value += 1
+        assert status.view(job, estimates).layers == 123
+        estimates.worker.join(1)
+        assert read.call_count == count + 1
+    clock.return_value += 60
+    view = status.view(job, estimates)
+    assert view.layers == 123 and view.remaining == 45 and read.call_count == 3
+
+
 def test_long_text_and_missing_values_fit_panel(job):
     job["print_stats"].update(filename="рамка😀" * 50, info=dict(current_layer=100, total_layer=5))
     view = status.view(job)

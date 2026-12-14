@@ -46,7 +46,7 @@ class JobView:
     """Display-only values. Deliberately separate from safety authorization."""
 
     state: str
-    percent: int
+    percent: Optional[int]
     nozzle: int
     bed: int
     chamber: int
@@ -70,7 +70,8 @@ class JobView:
             "BUSY",
         ):
             raise ValueError("Invalid job state")
-        if type(self.percent) is not int or not 0 <= self.percent <= 100:
+        unknown = self.percent is None and self.state in ("PRINTING", "PAUSED")
+        if not unknown and (type(self.percent) is not int or not 0 <= self.percent <= 100):
             raise ValueError("Invalid progress")
         if len(self.targets) != 3 or not all(
             type(v) is int and 0 <= v <= 999
@@ -255,6 +256,9 @@ class Frame:
                 self.tile("hint", 240, 225, center=True)
 
     def number(self, value, face, right, cy, center=False):
+        if value is None:
+            self.text("—", right - 40, cy, 40, "small" if face == "tiny" else "metric", "right")
+            return
         names = [face + c for c in str(value)]
         names.append(face + ("°C" if face in ("temp", "mini") else "%"))
         if center:
@@ -265,7 +269,7 @@ class Frame:
 
     def progress(self, job, x, y, w, h):
         self.bar(x, y, w, h, 0x344256)
-        fill = round(w * job.percent / 100)
+        fill = round(w * (job.percent or 0) / 100)
         color = {"PAUSED": 0xFFBA76, "FINISHED": 0x61DFBD}.get(job.state, 0x65B6FF)
         self.bar(x, y, fill, h, color)
 

@@ -23,7 +23,7 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 
 The locked screen shows the filename, progress, estimated time left, expected local finish time and layer counts. Each temperature reads current / target °C when a target is set. The keypad keeps the time left in view. Pause and fault screens show a brief printer message when supplied.
 
-The estimate uses the slicer's total duration and the remaining fraction of the job. It can drift during preparation or speed changes. A dash means the printer has not supplied usable data. Pausing hides the finish time. [Estimate sources and limits](ARCHITECTURE.md#print-estimates).
+The estimate uses the slicer's total duration and the remaining fraction of the job. It can drift during preparation or speed changes. If the panel still reports 100% when a job restarts, the screen uses the current file position. A dash means the printer has not supplied usable data. The reader retries missing duration estimates every 30 seconds, even if a layer count is already available. Pausing hides the finish time. [Estimate sources and limits](ARCHITECTURE.md#print-estimates).
 
 ## Safety first
 

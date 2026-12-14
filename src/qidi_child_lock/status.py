@@ -48,7 +48,7 @@ class Estimates:
     def reset(self):
         self.key = None
         self.duration = None
-        self.result = []
+        self.result = {}
         self.retry = 0
 
     def current(self, status):
@@ -69,10 +69,13 @@ class Estimates:
             self.key = key
         if duration is not None:
             self.duration = duration
-        if self.result:
-            return self.result[0]
-        if self.clock() < self.retry or (self.worker and self.worker.is_alive()):
-            return {}
+        cached = self.result.copy()
+        if (
+            "seconds" in cached
+            or self.clock() < self.retry
+            or (self.worker and self.worker.is_alive())
+        ):
+            return cached
 
         # A late response can only write into its original job's mailbox.
         mailbox = self.result
@@ -89,11 +92,14 @@ class Estimates:
                 ):
                     return
                 seconds = data.get("estimated_time")
-                details = {"layers": layer_number(data.get("layer_count"))}
+                details = {}
+                layers = layer_number(data.get("layer_count"))
+                if layers is not None:
+                    details["layers"] = layers
                 if safety.number(seconds) and 0 < seconds <= 31 * 86400:
                     details["seconds"] = seconds
-                if details["layers"] or "seconds" in details:
-                    mailbox.append(details)
+                # A retry may supply only time. Preserve earlier valid layers.
+                mailbox.update(details)
             except Exception:
                 pass  # The job remains visible without an estimate.
 
@@ -103,13 +109,25 @@ class Estimates:
             self.worker.start()
         except RuntimeError:
             self.worker = None
-        return {}
+        return cached
 
 
 def value(x, maximum):
     if not safety.number(x) or not 0 <= x <= maximum:
         raise ValueError("Invalid display value")
     return x
+
+
+def job_progress(panel, sd):
+    progress = panel.get("progress")
+    if not safety.number(progress) or not 0 <= progress <= 1:
+        return value(sd["progress"], 1)
+    if progress < 1:
+        return progress
+    # M73 can still report the previous job's 100% after a restart.
+    # Use the current file position until the panel reports new progress.
+    position = sd.get("progress")
+    return position if safety.number(position) and 0 <= position <= 1 else None
 
 
 def view(status, estimates=None, wall=time.time):
@@ -149,10 +167,8 @@ def view(status, estimates=None, wall=time.time):
     details = {}
     if label in ("PAUSED", "PRINTING"):
         panel = object_data(status.get("display_status"))
-        progress = panel.get("progress")
-        if not safety.number(progress) or not 0 <= progress <= 1:
-            progress = value(sd["progress"], 1)
-        percent = round(progress * 100)
+        progress = job_progress(panel, sd)
+        percent = round(progress * 100) if progress is not None else None
         info = object_data(stats.get("info"))
         meta = estimates.current(status) if estimates else {}
         layer = layer_number(info.get("current_layer"))
@@ -169,7 +185,7 @@ def view(status, estimates=None, wall=time.time):
             details["message"] = short_text(stats.get("message")) or short_text(
                 panel.get("message")
             )
-        if "seconds" in meta:
+        if "seconds" in meta and progress is not None:
             seconds = round(meta["seconds"] * (1 - progress), 3)
             details["remaining"] = math.ceil(seconds / 60)
             if label == "PRINTING":
