@@ -15,6 +15,7 @@ SYNC = (0, 0, 0)
 UP = [(3, 57, -1), (1, 330, 0), SYNC]
 PRINTING = ui.JobView("PRINTING", 99, 215, 60, 30)
 NOT_PRINTING = [
+    ui.Notice.STARTING,
     ui.Notice.FAULT,
     ui.Notice.UNAVAILABLE,
     *(

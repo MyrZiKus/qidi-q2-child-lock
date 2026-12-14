@@ -28,6 +28,7 @@ TEXT, SUB, BLUE, GREEN, AMBER, RED = (
     "#ff878a",
 )
 LABELS = {
+    "STARTING": ("Запуск", BLUE),
     "PRINTING": ("Идёт печать", BLUE),
     "HEATING": ("Нагрев", AMBER),
     "COOLING": ("Остывание", BLUE),
@@ -244,6 +245,7 @@ def readings():
         t.label(label, 84, 12.5, 18, c, 700)
         t.save("compact-" + name)
     for name, text in (
+        ("STARTING", "Инициализация принтера…"),
         ("IDLE", "Принтер в простое"),
         ("UNAVAILABLE", "Нет данных о принтере"),
         ("FAULT", "Ошибка принтера"),

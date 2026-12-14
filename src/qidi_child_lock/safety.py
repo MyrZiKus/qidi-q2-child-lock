@@ -58,6 +58,8 @@ def snapshot(*, timeout=REQUEST_BUDGET):
     try:
         conn.request("GET", QUERY)
         response = conn.getresponse()
+        if response.status in (404, 503):
+            raise ConnectionError("Printer status endpoint not ready")
         if response.status != 200:
             raise ValueError("No current status")
         raw = response.read(MAX_RESPONSE + 1)

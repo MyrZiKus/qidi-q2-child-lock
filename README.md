@@ -57,6 +57,8 @@ This mode demonstrates [action filtering](ARCHITECTURE.md#cooperative-panel). It
 
 ## Continuous mode and hardware limits
 
+On startup the display shows **Инициализация принтера…** with an animated indicator while the local services connect. The wait lasts at most 60 seconds from reader startup. A valid reading or a known fault replaces it immediately. Once connected, data loss shows **Нет данных** without a new startup delay. The lock and keypad remain usable throughout. Select **Запуск** in the desktop preview to inspect this screen.
+
 The daemon has a separate continuous policy. It can start and renew a lock during standby, printing, pause, heating or cooling even when Moonraker is absent. Its local 650 ms watchdog still releases the input device on manager stalls. A background reader supplies display values. **Нет данных** replaces invalid or expired readings. **Ошибка** reports a known error. The standard edition is read-only. The optional button calls only the local [Moonraker emergency stop endpoint](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It depends on the guard, OS, input routing and local services. Do not rely on it as an independent stop.
 
 With automatic locking enabled, continuous mode attempts the initial lock after 250 ms of quiet. After a successful unlock the configured inactivity timeout applies. Job transitions never change authorization. If an adult unlocks shortly before completion, the remaining timeout still applies. Use manual locking before leaving the machine.

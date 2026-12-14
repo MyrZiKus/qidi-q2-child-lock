@@ -38,6 +38,7 @@ class Manager:
         self.hold = ui.StopHold()
         self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
         self.view = None
+        self.phase = 0
         self.activity = clock()
         self.pin = ""
         self.checking = None
@@ -171,6 +172,7 @@ class Manager:
             checking=self.checking is not None,
             stop=self.stop_state,
             hold=self.hold.progress,
+            phase=self.phase,
         )
         self.check_age()
         self.overlay.paint(frame)
@@ -296,6 +298,15 @@ class Manager:
                     self.stop_wait_clear = True
                 self.view = current
                 self.paint()
+            elif (
+                current is ui.Notice.STARTING
+                and self.state == "locked"
+                and self.keypad_until is None
+            ):
+                phase = int(now * 2) % 3
+                if phase != self.phase:
+                    self.phase = phase
+                    self.paint()
         if self.stop_state is not None and self.visible:
             self.poll_stop(previous)
         if self.checking is not None:

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from qidi_child_lock import config, ui  # noqa: E402
 
 SCENES = {
+    "Starting": ui.Notice.STARTING,
     "Idle": ui.JobView("IDLE", 0, 34, 28, 27),
     "Heating": ui.JobView("HEATING", 0, 192, 60, 31),
     "Printing": ui.JobView("PRINTING", 62, 245, 75, 37),
@@ -22,6 +23,7 @@ SCENES = {
 
 
 SCENE_NAMES = {
+    "Starting": "Запуск",
     "Idle": "Простой",
     "Heating": "Нагрев",
     "Printing": "Печать",
@@ -58,6 +60,7 @@ class Demo:
         self.clock = clock
         self.cfg = None
         self.scene = "Printing"
+        self.phase = 0
         self.unlocked = False
         self.relock_at = None
         self.stop = ui.StopState.READY if with_stop else None
@@ -81,6 +84,14 @@ class Demo:
         self.until = None
         self.pin = ""
         self.wrong = False
+
+    def animate_startup(self):
+        if self.scene == "Starting" and self.until is None and not self.unlocked:
+            phase = int(self.clock() * 2) % 3
+            if phase != self.phase:
+                self.phase = phase
+                return True
+        return False
 
     def expire(self):
         previous = self.hold.progress
@@ -141,6 +152,7 @@ class Demo:
             unlocked=self.unlocked,
             stop=self.stop,
             hold=self.hold.progress,
+            phase=self.phase,
         )
 
 
@@ -341,6 +353,8 @@ def run():
         nonlocal start
         if model.expire():
             start = None
+            draw()
+        elif model.animate_startup():
             draw()
         window.after(50, tick)
 

@@ -41,7 +41,8 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     assert m.state == "open"
     clock.return_value += 0.26
     m.step()
-    assert m.state == "locked" and m.view is ui.Notice.UNAVAILABLE
+    assert m.state == "locked"
+    assert m.view is (ui.Notice.STARTING if with_reader else ui.Notice.UNAVAILABLE)
     assert m.lock_on_start is False
     m.unlock()
     clock.return_value += 0.26
@@ -53,6 +54,45 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     clock.return_value += 1
     m.step()
     assert m.state == "locked"
+
+
+def test_boot_wait_is_bounded_even_if_reader_stalls(continuous, clock, sample):
+    m = continuous
+    m.feed.fetch = Mock(side_effect=ConnectionRefusedError)
+    m.feed.poll()
+    m.step()
+    assert m.view is ui.Notice.STARTING
+    for _ in range(4):
+        clock.return_value += 0.25
+        m.step()
+    assert m.overlay.paint.called
+    m.key("PIN")
+    m.key("1")
+    m.feed.fetch = lambda **_: sample
+    sample["eventtime"] = clock()
+    sample["status"]["webhooks"]["state"] = "startup"
+    m.feed.poll()
+    m.step()
+    assert m.view is ui.Notice.STARTING and m.pin == "1"
+    clock.return_value = m.feed.startup_until
+    assert m.feed.current() is ui.Notice.UNAVAILABLE
+    sample["eventtime"] = clock()
+    sample["status"]["webhooks"]["state"] = "ready"
+    m.feed.poll()
+    assert m.feed.current().state == "IDLE"
+    m.feed.fetch = Mock(side_effect=TimeoutError)
+    m.feed.poll()
+    assert m.feed.current() is ui.Notice.UNAVAILABLE
+
+
+def test_startup_never_masks_a_known_fault_or_later_loss(continuous, sample):
+    sample["status"]["webhooks"]["state"] = "shutdown"
+    feed = continuous.feed
+    feed.poll()
+    assert feed.current() is ui.Notice.FAULT
+    feed.fetch = Mock(side_effect=ConnectionError)
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
 
 
 @pytest.mark.parametrize("state", ["standby", "printing", "complete", None])

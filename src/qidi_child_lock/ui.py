@@ -30,6 +30,7 @@ class StopState(Enum):
 
 
 class Notice(Enum):
+    STARTING = "STARTING"
     UNAVAILABLE = "NO DATA"
     FAULT = "FAULT"
 
@@ -189,7 +190,7 @@ class Frame:
         color = {"PAUSED": 0xFFBA76, "FINISHED": 0x61DFBD}.get(job.state, 0x65B6FF)
         self.bar(x, y, fill, h, color)
 
-    def status(self, job, stop, unlocked):
+    def status(self, job, stop, unlocked, phase):
         if unlocked:
             self.tile("open", 240, 123, center=True)
             return
@@ -197,7 +198,10 @@ class Frame:
         self.bar(26, 65, 428, 1, 0x293443)
         if not isinstance(job, JobView):
             state = job.name if job else "IDLE"
-            self.tile("empty-" + state, 240, 129 if stop else 155, center=True)
+            self.tile("empty-" + state, 240, 143 if job is Notice.STARTING else 155, center=True)
+            if job is Notice.STARTING:
+                for i in range(3):
+                    self.bar(203 + 26 * i, 183, 22, 4, 0x75BCFF if i == phase else 0x344256)
             return
         y = 90 if stop else 106
         self.tile("status-" + job.state, 26, y)
@@ -259,6 +263,7 @@ def render(
     unlocked=False,
     stop=None,
     hold=0,
+    phase=0,
 ):
     frame = Frame()
     if not is_printing(job):
@@ -276,7 +281,7 @@ def render(
             prompt = "PIN"
         frame.keypad(job, stop, count, prompt)
     else:
-        frame.status(job, stop, unlocked)
+        frame.status(job, stop, unlocked, phase)
     if stop:
         frame.stop_control(stop, hold, keypad or unlocked)
     return bytes(frame.pixels)

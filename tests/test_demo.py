@@ -101,7 +101,7 @@ def test_preview_scene_switch_and_pin(preview):
         pixels = model.frame()
         assert len(pixels) == ui.W * ui.H * 4
         images.add(demo["png"](pixels))
-    assert len(images) == 8
+    assert len(images) == len(demo["SCENES"])
     model.press("PIN")
     for key in "0891":
         model.press(key)

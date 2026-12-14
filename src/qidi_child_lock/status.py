@@ -9,6 +9,7 @@ from .ui import JobView, Notice
 
 DISPLAY_TTL = 4.0
 INTERVAL = 1.0
+STARTUP_LIMIT = 60.0
 
 
 def value(x, maximum):
@@ -62,7 +63,8 @@ class Feed:
     def __init__(self, fetch=safety.snapshot, clock=time.monotonic):
         self.fetch = fetch
         self.clock = clock
-        self.latest = (-math.inf, Notice.UNAVAILABLE)
+        self.startup_until = clock() + STARTUP_LIMIT
+        self.latest = (-math.inf, Notice.STARTING)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -76,6 +78,8 @@ class Feed:
 
     def current(self):
         stamp, display = self.latest
+        if display is Notice.STARTING and self.clock() < self.startup_until:
+            return display
         if not 0 <= self.clock() - stamp < DISPLAY_TTL:
             return Notice.UNAVAILABLE
         return display
@@ -88,7 +92,19 @@ class Feed:
                 raise ValueError("Stale status")
             if stamp <= self.latest[0]:
                 return
-            self.latest = (stamp, view(result["status"]))
+            status = result["status"]
+            if (
+                self.latest[1] is Notice.STARTING
+                and status.get("webhooks", {}).get("state") == "startup"
+                and status.get("print_stats", {}).get("state") != "error"
+            ):
+                return
+            self.latest = (stamp, view(status))
+        except OSError:
+            # Only initial connection failures get a grace period. A loss
+            # after the first reading must be visible immediately.
+            if self.latest[1] is not Notice.STARTING:
+                self.latest = (self.latest[0], Notice.UNAVAILABLE)
         except Exception:
             self.latest = (self.latest[0], Notice.UNAVAILABLE)
 
