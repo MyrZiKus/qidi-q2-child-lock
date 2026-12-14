@@ -19,13 +19,15 @@ The optional button requests [Moonraker emergency stop](https://moonraker.readth
 The standalone `QidiChildLock-0.4.0-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
 
 1. Select **RU** or **EN**. Choose a screen and switch between **Printing** and **Keypad** offline. The variant selection affects new installations only.
-2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
+2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent or standard key files in `~/.ssh`. Use the agent for encrypted keys. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
 3. Use **Printer details** to inspect the system. The GUI checks the user's SSH `known_hosts` file. For a new host, compare the SHA-256 fingerprint with a trusted source before accepting it for this window. A key mismatch blocks the connection. The GUI never writes host keys to disk.
 4. On a supervised, cold, idle printer with remote starts prevented, select **Check compatibility**. Review the report. Preflight cannot verify physical visibility, calibration or emergency access.
 5. Reenter any passwords on **Connection**. In **Settings**, optionally enter four digits twice and choose a timeout from 1 to 86,400 seconds. **Install** repeats preflight and refuses existing installations. The new service stays inactive and disabled. Auto-lock stays off. Complete the [hardware checklist](README.md#physical-qualification-checklist) separately with owner approval before any activation.
 6. **Apply to existing installation** changes settings on a compatible managed installation with an inactive, disabled service. Blank PIN fields preserve the previous verifier. This operation preserves the auto-lock setting and screen variant. **Remove** stops the service and deletes the profile and PIN after confirmation. The same cold-idle requirements apply to both actions.
 
-If installation is interrupted after files were copied, leave the service off and verify the installation manually before retrying. No in-place upgrade or automatic backup is included.
+Leave the delay empty to keep the current value when changing only the PIN. A fresh installation defaults to 60 seconds. Leave both PIN fields empty to change only the delay.
+
+If the SSH result is unknown, the operation may still finish on the printer. Leave the service off, wait and verify the files, service and PIN settings before retrying. If installation completed without settings, use **Apply to existing installation**. No in-place upgrade or automatic backup is included.
 
 To build the standalone EXE on Windows with Python 3.13 and Tk, run these commands from the extracted source root. The build performs a hidden startup test and writes a SHA-256 sidecar in `dist`.
 

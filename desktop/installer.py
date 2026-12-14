@@ -28,11 +28,14 @@ class Problem(Exception):
 def settings_for(action, timeout, pin, repeat):
     if action not in ("install", "settings"):
         return None
-    if not re.fullmatch("[0-9]{1,5}", timeout) or not 1 <= int(timeout) <= 86400:
+    if timeout and (not re.fullmatch("[0-9]{1,5}", timeout) or not 1 <= int(timeout) <= 86400):
         raise Problem("timeout_error")
     if pin != repeat or (pin and not re.fullmatch("[0-9]{4}", pin)):
         raise Problem("pin_error")
-    cfg = dict(config.DEFAULT, timeout=int(timeout))
+    if action == "settings" and not timeout and not pin:
+        raise Problem("no_changes")
+    default = config.DEFAULT["timeout"] if action == "install" else None
+    cfg = dict(config.DEFAULT, timeout=int(timeout) if timeout else default)
     return config.change_pin(cfg, pin) if pin else cfg
 
 
@@ -84,7 +87,8 @@ def failure(log):
         ("qd-q2-system", "platform"),
         ("dpkg-query", "platform"),
         ("preflight", "probe"),
-        ("install.sh", "probe"),
+        ("scripts/uninstall.sh", "remove_error"),
+        ("scripts/install.sh", "probe"),
     ]:
         if needle in log:
             return reason
@@ -110,8 +114,12 @@ def exchange(channel, action, variant, settings, sudo_password):
         raise Problem("remote")
     if (action in ("settings", "install")) != (settings is not None):
         raise Problem("remote")
-    if settings is not None and config.validate(settings)["auto"]:
-        raise Problem("remote")
+    if settings is not None:
+        check = settings
+        if action == "settings" and settings["timeout"] is None:
+            check = dict(settings, timeout=config.DEFAULT["timeout"])
+        if config.validate(check)["auto"]:
+            raise Problem("remote")
     payload = setup_q2.bundle()
     if len(payload) >= 512 * 1024:
         raise Problem("package")
@@ -143,7 +151,7 @@ def exchange(channel, action, variant, settings, sudo_password):
     sent_password = started = False
     while True:
         if time.monotonic() > deadline or len(output) > 131072:
-            raise Problem("interrupted")
+            raise Problem("unconfirmed" if started else "interrupted")
         try:
             block = channel.recv(8192)
         except socket.timeout:
@@ -168,9 +176,12 @@ def exchange(channel, action, variant, settings, sudo_password):
         raise Problem("sudo_error" if sent_password or "sudo:" in log else failure(log))
     while not channel.exit_status_ready():
         if time.monotonic() > deadline:
-            raise Problem("interrupted")
+            raise Problem("unconfirmed")
         time.sleep(0.05)
-    if channel.recv_exit_status() != 0 or not log.rstrip().endswith("Q2-DONE"):
+    status = channel.recv_exit_status()
+    if status < 0 or (status == 0 and not log.rstrip().endswith("Q2-DONE")):
+        raise Problem("unconfirmed")
+    if status != 0:
         raise Problem(failure(log))
     return summarize(log)
 
@@ -208,7 +219,7 @@ def run(keys, confirm, action, host, user, port, password, sudo, variant, settin
                 port=port,
                 username=user,
                 password=password or None,
-                look_for_keys=False,
+                look_for_keys=not password,
                 allow_agent=not password,
                 timeout=10,
                 auth_timeout=15,
@@ -228,6 +239,8 @@ def run(keys, confirm, action, host, user, port, password, sudo, variant, settin
                 timer.start()
                 try:
                     report = exchange(channel, action, variant, settings, sudo or password)
+                except (OSError, EOFError, paramiko.SSHException):
+                    raise Problem("unconfirmed") from None
                 finally:
                     timer.cancel()
             return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"

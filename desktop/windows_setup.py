@@ -42,7 +42,7 @@ class Wizard:
                 "sudo": "",
                 "pin": "",
                 "repeat": "",
-                "timeout": "60",
+                "timeout": "",
             }.items()
         }
         self.messages = queue.Queue()
@@ -298,7 +298,9 @@ class Wizard:
             settings = installer.settings_for(action, f["timeout"].strip(), f["pin"], f["repeat"])
         except installer.Problem as error:
             key = str(error)
-            self.choose(tab="options" if key in ("pin_error", "timeout_error") else "connect")
+            self.choose(
+                tab="options" if key in ("pin_error", "timeout_error", "no_changes") else "connect"
+            )
             messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
             return
         if action != "diagnose":
@@ -307,7 +309,7 @@ class Wizard:
                 lines.extend([self.t(self.variant), self.t(self.variant + "_note")])
             if settings:
                 lines.append(
-                    f"{self.t('timeout')}    {settings['timeout']}   ·   "
+                    f"{self.t('timeout')}    {settings['timeout'] or self.t('unchanged')}   ·   "
                     + self.t("pin_yes" if settings["digest"] else "pin_no")
                 )
             lines.append(self.t("supervise"))
@@ -316,6 +318,7 @@ class Wizard:
             ):
                 return
         if settings:
+            self.fields["timeout"].set("")
             self.fields["pin"].set("")
             self.fields["repeat"].set("")
         args = (action, host, user, port, f["password"], f["sudo"], self.variant, settings)

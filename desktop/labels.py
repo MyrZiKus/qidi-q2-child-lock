@@ -27,8 +27,8 @@ TEXT = {
     "password": ("Пароль SSH", "SSH password"),
     "sudo": ("Пароль sudo, если отличается", "Sudo password, if different"),
     "credentials": (
-        "Пустой пароль SSH включает вход через SSH-агент. Пароли не сохраняются на диске.",
-        "Leave the SSH password blank to use an SSH agent. Passwords are never saved to disk.",
+        "Оставьте пароль SSH пустым для входа через SSH-агент или ключи из ~/.ssh. Пароли не сохраняются.",
+        "Leave the SSH password blank to use an SSH agent or default keys in ~/.ssh. Passwords are never saved.",
     ),
     "diagnose": ("Сведения о принтере", "Printer details"),
     "check": ("Проверить совместимость", "Check compatibility"),
@@ -43,9 +43,11 @@ TEXT = {
         "Enter 4 digits or leave both fields blank. You can set a PIN later. Blank fields preserve the PIN on an existing installation.",
     ),
     "delay_note": (
-        "От 1 до 86 400 секунд. Таймер действует только после отдельного включения автоблокировки.",
-        "1 to 86,400 seconds. The timer only applies once auto-lock is enabled separately.",
+        "От 1 до 86 400 с. Пустое поле сохраняет текущий тайм-аут. При первой установке по умолчанию 60 с.",
+        "1 to 86,400 seconds. Leave blank to keep the current delay or use 60 seconds on a fresh install.",
     ),
+    "unchanged": ("без изменений", "unchanged"),
+    "no_changes": ("Введите новый PIN или тайм-аут.", "Enter a new PIN or delay."),
     "inactive": (
         "После установки служба остаётся выключенной.",
         "The service stays disabled after installation.",
@@ -115,16 +117,24 @@ TEXT = {
         "Check the hostname, username and SSH port (1–65535).",
     ),
     "auth": (
-        "Не удалось войти по SSH. Проверьте имя, пароль или SSH-агент.",
-        "SSH login failed. Check the username, password or agent.",
+        "Не удалось войти по SSH. Проверьте имя, пароль или ключи SSH.",
+        "SSH login failed. Check the username, password or SSH keys.",
     ),
     "sudo_error": (
         "Нет доступа sudo. Проверьте пароль и права пользователя.",
         "Sudo access failed. Check the password and account permissions.",
     ),
     "interrupted": (
-        "Нет ответа по SSH. Проверьте адрес и сеть. Если операция прервалась, проверьте состояние службы перед повтором.",
-        "No SSH response. Check the address and network. Verify the service state before retrying an interrupted operation.",
+        "Нет ответа по SSH. Проверьте адрес и сеть.",
+        "No SSH response. Check the address and network.",
+    ),
+    "unconfirmed": (
+        "Результат неизвестен. Операция на Q2 может ещё выполняться. Перед повтором проверьте службу и настройки, включая PIN.",
+        "Result unknown. The operation may still be running on the Q2. Check the service and settings, including the PIN, before retrying.",
+    ),
+    "remove_error": (
+        "Не удалось удалить Child Lock. Проверьте службу и оставшиеся файлы по SSH.",
+        "Removal failed. Check the service and remaining files over SSH.",
     ),
     "remote": (
         "Результат не подтверждён. Проверьте состояние принтера и службы через SSH.",

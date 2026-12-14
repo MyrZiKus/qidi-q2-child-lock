@@ -84,7 +84,8 @@ def save_settings(config, settings):
         if config.CONFIG.exists()
         else config.DEFAULT.copy()
     )
-    cfg["timeout"] = settings["timeout"]
+    if settings["timeout"] is not None:
+        cfg["timeout"] = settings["timeout"]
     if settings["digest"] is not None:
         cfg.update(salt=settings["salt"], digest=settings["digest"])
     require_inactive()
@@ -115,7 +116,10 @@ def execute(action, variant, root, settings=None):
         sys.path.insert(0, str(root / "src"))
         from qidi_child_lock import config
 
-        if config.validate(settings)["auto"]:
+        check = settings
+        if action == "settings" and settings["timeout"] is None:
+            check = dict(settings, timeout=config.DEFAULT["timeout"])
+        if config.validate(check)["auto"]:
             raise ValueError("Auto-lock must stay disabled")
     if action != "diagnose":
         if platform.machine() != "aarch64":

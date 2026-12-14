@@ -16,7 +16,7 @@ import pytest
 from labels import TEXT
 
 
-@pytest.mark.parametrize("timeout", ["0", "86401", "30.5", "-1", "", "０１"])
+@pytest.mark.parametrize("timeout", ["0", "86401", "30.5", "-1", "０１"])
 def test_bad_timeout(timeout):
     with pytest.raises(installer.Problem, match="timeout_error"):
         installer.settings_for("install", timeout, "", "")
@@ -31,6 +31,9 @@ def test_bad_pin(pin, repeat):
 
 
 def test_settings_are_optional_and_never_activated():
+    assert installer.settings_for("install", "", "", "")["timeout"] == 60
+    with pytest.raises(installer.Problem, match="no_changes"):
+        installer.settings_for("settings", "", "", "")
     for action in ("remove", "check", "diagnose"):
         assert installer.settings_for(action, "bad", "x", "y") is None
     assert installer.settings_for("install", "86400", "", "") == dict(
@@ -121,8 +124,25 @@ def test_no_upload_on_bad_sudo(channel):
 
 def test_lost_connection_does_not_report_success(channel):
     channel.recv.side_effect = [b"Q2-READY\n", b"Installed, inactive.\n", b""]
+    with pytest.raises(installer.Problem, match="unconfirmed"):
+        installer.exchange(channel, "install", "stop", installer.config.DEFAULT, "")
+    channel.recv.side_effect = [b"Q2-READY\n", b"Installed, inactive.\n", b""]
+    channel.recv_exit_status.return_value = 1
     with pytest.raises(installer.Problem, match="partial"):
         installer.exchange(channel, "install", "stop", installer.config.DEFAULT, "")
+
+
+def test_timeout_after_upload_is_not_a_cancellation(channel, monkeypatch):
+    channel.recv.side_effect = [b"Q2-READY\n"]
+    monkeypatch.setattr(installer.time, "monotonic", Mock(side_effect=[0, 1, 91]))
+    with pytest.raises(installer.Problem, match="unconfirmed"):
+        installer.exchange(channel, "remove", "standard", None, "")
+    channel.sendall.assert_called_once()
+
+
+def test_removal_failure_is_not_preflight():
+    assert installer.failure("Command ['/bin/sh', 'scripts/uninstall.sh'] failed") == "remove_error"
+    assert installer.failure("Command ['/bin/sh', 'scripts/install.sh'] failed") == "probe"
 
 
 @pytest.mark.parametrize("state", [["active"], ["inactive", "enabled"]])
@@ -151,10 +171,11 @@ def test_settings_preserve_existing_pin_or_change_it_explicitly(monkeypatch, tmp
     monkeypatch.setattr(cfg, "read", lambda path: json.loads(path.read_text()))
     monkeypatch.setattr(cfg, "write", lambda data: cfg.CONFIG.write_text(json.dumps(data)))
     on_q2.save_settings(cfg, installer.settings_for("install", "30", "0123", "0123"))
-    on_q2.save_settings(cfg, installer.settings_for("settings", "60", "", ""))
+    on_q2.save_settings(cfg, installer.settings_for("settings", "900", "", ""))
     saved = cfg.read(cfg.CONFIG)
-    assert cfg.verify(saved, "0123") and saved["timeout"] == 60 and not saved["auto"]
-    on_q2.save_settings(cfg, installer.settings_for("settings", "90", "1234", "1234"))
+    assert cfg.verify(saved, "0123") and saved["timeout"] == 900 and not saved["auto"]
+    on_q2.save_settings(cfg, installer.settings_for("settings", "", "1234", "1234"))
+    assert cfg.read(cfg.CONFIG)["timeout"] == 900
     assert cfg.verify(cfg.read(cfg.CONFIG), "1234")
     assert on_q2.require_inactive.call_count == 3
     (app / ".managed").unlink()
@@ -179,7 +200,8 @@ def test_bilingual_action_text():
             assert action + "_question" in TEXT
 
 
-def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path):
+@pytest.mark.parametrize("use_key", [False, True])
+def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
     """Run actual SSH negotiation against a fixture. Never execute the command."""
     ssh = pytest.importorskip("paramiko")
     client_socket, server_socket = socket.socketpair()
@@ -191,6 +213,13 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path):
     events = []
     original = ssh.SSHClient.connect
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(ssh.client, "Agent", lambda: Mock(get_keys=lambda: ()))
+    if use_key:
+        identity = ssh.RSAKey.generate(2048)
+        (tmp_path / ".ssh").mkdir()
+        identity.write_private_key_file(str(tmp_path / ".ssh/id_rsa"))
     monkeypatch.setattr(
         ssh.SSHClient,
         "connect",
@@ -198,6 +227,10 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path):
     )
 
     class Fixture(ssh.ServerInterface):
+        def check_auth_publickey(self, username, key):
+            events.append("login")
+            return ssh.AUTH_SUCCESSFUL if use_key and key == identity else ssh.AUTH_FAILED
+
         def check_auth_password(self, username, password):
             events.append("login")
             return (
@@ -250,8 +283,8 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path):
             "q2.invalid",
             "tester",
             "2022",
-            "fixture",
-            "",
+            "" if use_key else "fixture",
+            "fixture" if use_key else "",
             "standard",
             None,
         )
