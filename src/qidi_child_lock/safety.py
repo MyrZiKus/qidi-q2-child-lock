@@ -25,7 +25,7 @@ def number(x):
     return type(x) in (int, float)
 
 
-def safe(result, now, previous):
+def safe(result, now, previous, *, allow_ready=False):
     t = result["eventtime"]
     s = result["status"]
     names = s["heaters"]["available_heaters"]
@@ -34,7 +34,7 @@ def safe(result, now, previous):
         and t > previous
         and 0 <= now - t <= MAX_AGE
         and s["webhooks"]["state"] == "ready"
-        and s["idle_timeout"]["state"] == "Idle"
+        and s["idle_timeout"]["state"] in (("Idle", "Ready") if allow_ready else ("Idle",))
         and s["print_stats"]["state"] in ("standby", "complete", "cancelled")
         and s["virtual_sdcard"]["is_active"] is False
         and s["pause_resume"]["is_paused"] is False
@@ -99,7 +99,8 @@ class TrialGuard:
     MAX_GAP = 1.6
     PREFLIGHT = 4.0
 
-    def __init__(self, fetch=snapshot, clock=time.monotonic):
+    def __init__(self, fetch=snapshot, clock=time.monotonic, *, allow_ready=False):
+        self.allow_ready = allow_ready
         self.fetch = fetch
         self.clock = clock
         self.lease = LocalLease(clock)
@@ -126,7 +127,9 @@ class TrialGuard:
                 previous, count = self.latest
                 result = self.fetch(timeout=self.MAX_GAP)
                 now = self.clock()
-                if (count and now - previous >= self.MAX_GAP) or not safe(result, now, previous):
+                if (count and now - previous >= self.MAX_GAP) or not safe(
+                    result, now, previous, allow_ready=self.allow_ready
+                ):
                     return
                 self.latest = (result["eventtime"], count + 1)
                 if count >= 1:

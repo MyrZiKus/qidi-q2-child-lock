@@ -237,7 +237,8 @@ def test_wizard_load_and_comparison_do_not_connect(monkeypatch):
         wizard.load_copy()
         assert wizard.screen == "en" and wizard.lang == 0
         assert wizard.fields["timeout"].get() == "900"
-        wizard.start("install")
+        # Only the fresh-install branch requires a new PIN after loading a copy.
+        wizard._start("install")
         assert gui.messagebox.showwarning.call_args.args[1] == wizard.t("need_pin")
         wizard.messages.put(("prepare_ok", ""))
         wizard.poll()
@@ -452,6 +453,7 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
     )
     if case in ("ok", "without_profile"):
         on_q2.execute("enable_boot", "standard", ready, stream=True)
+        assert on_q2.check_idle.call_args_list == [call(allow_ready=True), call(allow_ready=True)]
         assert "Q2-STARTUP-ENABLED" in capsys.readouterr().out
         assert config.read(config.CONFIG) == dict(cfg, auto=True)
         subprocess.run.assert_called_once_with(
@@ -465,6 +467,19 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
             ["enable", "disable"] if case == "failed" else []
         )
     assert m.private_text(config.PROFILE) == before
+
+
+@pytest.mark.parametrize("action", ["disable_boot", "settings", "rollback", "remove"])
+def test_unrelated_operations_still_require_idle(ready, action):
+    def require_idle(*, allow_ready=False):
+        assert not allow_ready
+        raise ValueError("Ready refused")
+
+    on_q2.check_idle.side_effect = require_idle
+    settings = config.DEFAULT.copy() if action == "settings" else None
+    with pytest.raises(ValueError, match="Ready refused"):
+        on_q2.execute(action, "stop", ready, settings, stream=True)
+    subprocess.run.assert_not_called()
 
 
 def test_boot_condition_requires_verified_profile(ready, monkeypatch):
@@ -510,6 +525,10 @@ def test_update_restores_startup_only_after_commit(
 
     monkeypatch.setattr(inspection, "service", service)
     on_q2.execute("update", "standard", ready, stream=True, startup=choice)
+    # Initial check, optional stop checks, replacement and optional startup.
+    assert on_q2.check_idle.call_args_list == [call(allow_ready=True)] * (
+        2 + 2 * enabled + expected
+    )
     assert config.read(config.CONFIG) == dict(before, auto=choice is True)
     assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
     commands = [c.args[0][1] for c in subprocess.run.call_args_list]

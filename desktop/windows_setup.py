@@ -168,7 +168,9 @@ class Confirmation(simpledialog.Dialog):
             ).pack(fill="x", pady=(2, 0))
         tk.Label(
             master,
-            text=self.t("supervise"),
+            text=self.t(
+                "supervise_ready" if self.action in installer.READY_ACTIONS else "supervise"
+            ),
             wraplength=474,
             anchor="w",
             justify="left",
@@ -593,6 +595,12 @@ class Wizard:
             )
             if self.last:
                 title = "check_title" if self.last == "check" else self.last
+                if (
+                    self.last == "detect"
+                    and isinstance(self.detail, dict)
+                    and self.detail["files"] in ("same", "other")
+                ):
+                    title = "detected"
                 label(r, self.t(title), 566, 146, 404, 16, INK, True)
             message = self.t(self.result)
             shortcuts = self.result in ("exists", "backup_ok")
@@ -603,15 +611,25 @@ class Wizard:
                 shortcuts = (
                     self.detail["files"] in ("same", "other") and self.detail["pending"] == "absent"
                 )
-                if self.last == "check" and shortcuts and advice in ("info", "qualifying"):
-                    message = self.t("matched" if self.detail["files"] == "same" else "managed")
+                if (
+                    self.last in ("check", "detect")
+                    and shortcuts
+                    and advice in ("info", "qualifying")
+                ):
+                    same = self.detail["files"] == "same"
+                    if self.detail["pin"] == "configured":
+                        message = self.t("saved_pin" if same else "update_saved_pin")
+                    elif self.detail["pin"] == "unset":
+                        message = self.t("missing_pin")
+                    else:
+                        message = self.t("matched" if same else "managed")
                 button(r, self.t("save_report"), 810, 137, 160, self.save_report, h=33)
             target = tuple(self.fields[k].get().strip() for k in ("host", "user", "port"))
             shortcuts = shortcuts and target == self.report_target
+            current = shortcuts and isinstance(self.detail, dict) and self.detail["files"] == "same"
             test_from_report = (
-                shortcuts
-                and isinstance(self.detail, dict)
-                and self.detail["files"] == "same"
+                current
+                and self.detail["pin"] == "configured"
                 and self.detail["guard"] == "inactive"
                 and self.detail["profile"] in ("absent", "unverified", "qualifying", "mismatch")
             )
@@ -662,10 +680,31 @@ class Wizard:
                     WHITE,
                 )
             if shortcuts:
+                if not current:
+                    primary = "update"
+                elif self.detail["pin"] == "unset":
+                    primary = "set_pin"
+                elif (
+                    self.detail["pin"] == "configured"
+                    and self.detail["guard"] == "inactive"
+                    and self.detail["startup"] == "disabled"
+                ):
+                    primary = "enable_boot"
+                else:
+                    primary = "options"
                 button(
-                    r, self.t("update"), 566, 457, 174, lambda: self.start("update"), BLUE, WHITE
+                    r,
+                    self.t(primary),
+                    566,
+                    457,
+                    195,
+                    (lambda: self.choose(tab="options"))
+                    if primary in ("set_pin", "options")
+                    else lambda: self.start(primary),
+                    BLUE,
+                    WHITE,
                 )
-                button(r, self.t("backup"), 748, 457, 222, lambda: self.start("backup"))
+                button(r, self.t("backup"), 769, 457, 201, lambda: self.start("backup"))
             label(r, message, 566, 176, 404, 15, color)
             if self.busy:
                 bar = ttk.Progressbar(r, mode="indeterminate")
@@ -845,6 +884,14 @@ class Wizard:
         messagebox.showinfo(self.t("copy_name"), text, parent=self.root)
 
     def start(self, action):
+        # An empty form says nothing about credentials stored on the Q2.
+        # Only a read-only check can lead to the fresh-install dialog.
+        if action == "install":
+            self._start("diagnose", detect=True)
+        else:
+            self._start(action)
+
+    def _start(self, action, *, detect=False):
         if self.busy:
             return
         f = {name: field.get() for name, field in self.fields.items()}
@@ -906,7 +953,9 @@ class Wizard:
                 return
             args += (backup,)
         self.report_target = host, user, port
-        self.choose(tab="report", last=action, busy=True, result="busy", detail="")
+        self.choose(
+            tab="report", last="detect" if detect else action, busy=True, result="busy", detail=""
+        )
         screen = self.screen if action in ("install", "language") else None
         threading.Thread(
             target=self.worker,
@@ -994,6 +1043,18 @@ class Wizard:
             if key in ("install_ok", "startup_ok", "settings_ok"):
                 self.from_copy = False
             self.choose(result=key, detail=detail, busy=False)
+            if (
+                self.last == "detect"
+                and key == "diagnose_ok"
+                and self.report_target
+                == tuple(self.fields[k].get().strip() for k in ("host", "user", "port"))
+                and detail["pin"] == "unset"
+                and all(
+                    detail[k] == "absent"
+                    for k in ("files", "settings", "pending", "guard", "startup")
+                )
+            ):
+                self._start("install")
 
 
 def main():

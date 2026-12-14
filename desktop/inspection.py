@@ -55,6 +55,7 @@ def files(root, report):
         if not any(path.exists() or path.is_symlink() for path in paths):
             report.update(
                 files="absent",
+                pin="unset",
                 language="absent",
                 profile="absent",
                 settings="absent",
@@ -137,17 +138,17 @@ def settings(report, firmware):
     try:
         m.trusted(config.ROOT, directory=True, private=True)
     except FileNotFoundError:
-        report.update(settings="absent", profile="absent")
+        report.update(settings="absent", profile="absent", pin="unset")
         return
     except INVALID:
         report.update(settings="unsafe", profile="unsafe")
         return
     try:
         m.trusted(config.CONFIG, private=True)
-        config.validate(config.read(config.CONFIG))
-        report["settings"] = "valid"
+        cfg = config.validate(config.read(config.CONFIG))
+        report.update(settings="valid", pin="configured" if cfg["digest"] else "unset")
     except FileNotFoundError:
-        report["settings"] = "absent"
+        report.update(settings="absent", pin="unset")
     except INVALID:
         report["settings"] = "unsafe"
     try:

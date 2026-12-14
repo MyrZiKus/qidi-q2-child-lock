@@ -9,10 +9,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from pathlib import Path
 
+READY_ACTIONS = ("check", "install", "update", "hardware", "enable_boot")
 
-def check_idle():
+
+def check_idle(*, allow_ready=False):
     objects = "webhooks&print_stats&idle_timeout&virtual_sdcard&pause_resume&heaters&extruder&heater_bed&heater_generic%20chamber"
     con = http.client.HTTPConnection("127.0.0.1", 7125, timeout=3)
     try:
@@ -25,12 +28,13 @@ def check_idle():
         con.close()
     s = result["status"]
     names = ["extruder", "heater_bed", "heater_generic chamber"]
+    states = ("Idle", "Ready") if allow_ready else ("Idle",)
     if not (
         type(result["eventtime"]) in (int, float)
         and 0 <= time.monotonic() - result["eventtime"] < 2
         and s["webhooks"]["state"] == "ready"
         and s["print_stats"]["state"] in ("complete", "standby", "cancelled")
-        and s["idle_timeout"]["state"] == "Idle"
+        and s["idle_timeout"]["state"] in states
         and s["virtual_sdcard"]["is_active"] is False
         and s["pause_resume"]["is_paused"] is False
         and sorted(s["heaters"]["available_heaters"]) == sorted(names)
@@ -42,7 +46,10 @@ def check_idle():
             for n in names
         )
     ):
-        raise ValueError("Ineligible printer state. Wait for cold Idle and prevent remote starts.")
+        expected = " or ".join(states)
+        raise ValueError(
+            f"Ineligible printer state. Wait for cold {expected} and prevent remote starts."
+        )
 
 
 def unpack(blob, digest, root):
@@ -201,12 +208,14 @@ def execute(
         raise ValueError("Q2 firmware package missing") from None
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
-    check_idle()
+    # Keep the same policy for every recheck within the requested operation.
+    check_state = partial(check_idle, allow_ready=True) if action in READY_ACTIONS else check_idle
+    check_state()
     if action == "hardware":
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import qualification
 
-        qualification.run(root, check_idle)
+        qualification.run(root, check_state)
         return
     if action == "check":
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
@@ -242,14 +251,14 @@ def execute(
         if action == "snapshot":
             print(recovery.PREFIX + json.dumps(firmware.snapshot(root)))
         else:
-            firmware.prepare(root, settings, check_idle, require_inactive)
+            firmware.prepare(root, settings, check_state, require_inactive)
         return
     if action in ("enable_boot", "disable_boot"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import firmware
 
         change = firmware.enable_startup if action == "enable_boot" else firmware.disable_startup
-        change(root, check_idle, require_inactive)
+        change(root, check_state, require_inactive)
         return
     if action in ("update", "rollback"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
@@ -257,9 +266,9 @@ def execute(
         import maintenance
 
         if stream and action == "update":
-            firmware.update(root, check_idle, require_inactive, startup)
+            firmware.update(root, check_state, require_inactive, startup)
             return
-        maintenance.perform(root, action, check_idle, require_inactive)
+        maintenance.perform(root, action, check_state, require_inactive)
         return
     if action != "settings":
         subprocess.run(["/bin/sh", *commands[action]], cwd=root, check=True)
@@ -296,7 +305,7 @@ def execute(
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import firmware
 
-        firmware.enable_startup(root, check_idle, require_inactive)
+        firmware.enable_startup(root, check_state, require_inactive)
 
 
 def options(args):

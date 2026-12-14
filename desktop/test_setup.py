@@ -246,7 +246,7 @@ def test_target_selects_preset_and_verifies_inactive(tmp_path, monkeypatch, with
         cwd=root,
         check=True,
     )
-    target.check_idle.assert_called_once()
+    target.check_idle.assert_called_once_with(allow_ready=True)
 
 
 def test_guard_failure_prevents_install(tmp_path, monkeypatch):
@@ -262,8 +262,9 @@ def test_guard_failure_prevents_install(tmp_path, monkeypatch):
     command.assert_not_called()
 
 
+@pytest.mark.parametrize("idle", ["Idle", "Ready"])
 @pytest.mark.parametrize("state", ["printing", "paused", "error", "standby"])
-def test_target_read_only_guard(monkeypatch, state):
+def test_target_read_only_guard(monkeypatch, state, idle):
     heaters = ["extruder", "heater_bed", "heater_generic chamber"]
     s = {
         "webhooks": {"state": "ready"},
@@ -271,7 +272,7 @@ def test_target_read_only_guard(monkeypatch, state):
         "pause_resume": {"is_paused": False},
         "virtual_sdcard": {"is_active": False},
         "heaters": {"available_heaters": heaters},
-        "idle_timeout": {"state": "Idle"},
+        "idle_timeout": {"state": idle},
         **{k: dict(temperature=25, target=0, power=0) for k in heaters},
     }
     reply = Mock(status=200)
@@ -280,22 +281,36 @@ def test_target_read_only_guard(monkeypatch, state):
     conn.getresponse.return_value = reply
     monkeypatch.setattr(target.http.client, "HTTPConnection", lambda *a, **kw: conn)
     monkeypatch.setattr(target.time, "monotonic", lambda: 1.1)
+
+    def check():
+        target.check_idle(allow_ready=idle == "Ready")
+
+    if idle == "Ready":
+        with pytest.raises(ValueError):
+            target.check_idle()
     if state == "standby":
-        target.check_idle()
-        for field, value in (
-            ("temperature", True),
-            ("target", False),
-            ("power", False),
-            ("temperature", 40),
+        check()
+        for obj, field, value in (
+            ("extruder", "temperature", True),
+            ("extruder", "target", False),
+            ("extruder", "power", False),
+            ("extruder", "temperature", 40),
+            ("heater_bed", "power", 0.1),
+            ("heater_generic chamber", "target", 30),
+            ("pause_resume", "is_paused", True),
+            ("virtual_sdcard", "is_active", True),
+            ("webhooks", "state", "shutdown"),
+            ("idle_timeout", "state", "Printing"),
+            ("idle_timeout", "state", "unknown"),
         ):
-            previous = s["extruder"][field]
-            s["extruder"][field] = value
+            previous = s[obj][field]
+            s[obj][field] = value
             with pytest.raises(ValueError):
-                target.check_idle()
-            s["extruder"][field] = previous
-        s["extruder"]["target"] = 210
+                check()
+            s[obj][field] = previous
+        monkeypatch.setattr(target.time, "monotonic", lambda: 3.1)
     with pytest.raises(ValueError):
-        target.check_idle()
+        check()
     assert all(call.args[0] == "GET" for call in conn.request.call_args_list)
 
 

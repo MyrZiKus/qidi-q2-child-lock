@@ -139,7 +139,7 @@ def bench(plane, matrix):
     pictures = [picture(i, matrix is not None) for i in range(len(KEYS if matrix else TARGETS))]
     overlay = TrialOverlay(plane)
     overlay.first = pictures[0]
-    with closing(TrialInput()) as device, runtime.TrialGuard() as guard:
+    with closing(TrialInput()) as device, runtime.TrialGuard(allow_ready=True) as guard:
         manager = TrialManager(
             device,
             overlay,
