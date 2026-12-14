@@ -1,5 +1,6 @@
 """Offline desktop demo. Includes no input, DRM or printer service imports."""
 
+import argparse
 import struct
 import sys
 import time
@@ -59,6 +60,60 @@ SCENE_NAMES = {
 }
 
 
+TEXT = {
+    "title": ("Предпросмотр", "Preview"),
+    "offline": (
+        "Демонстрация    /    Без подключения к принтеру",
+        "Demo    /    No printer connection",
+    ),
+    "hold": (
+        "Держите 2 с. Для отмены отпустите или уведите палец.",
+        "Hold for 2 s. Lift or move your finger away to cancel.",
+    ),
+    "simulated": (
+        "Имитация остановки. Выберите режим для сброса.",
+        "Simulated stop. Select a scene to reset.",
+    ),
+    "unlocked": (
+        "Коснитесь экрана для блокировки или подождите 60 с.",
+        "Tap to lock the screen or wait 60 s.",
+    ),
+    "create": (
+        "Нажмите замок слева вверху и задайте тестовый PIN из 4 цифр.",
+        "Tap the top-left lock and set a four-digit demo PIN.",
+    ),
+    "enter": (
+        "Нажмите замок и введите PIN. Закрытие окна сбросит код.",
+        "Tap the lock and enter the PIN. Closing the window clears it.",
+    ),
+    "stop": ("Показывать «Стоп» во время печати", "Show STOP while printing"),
+    "screen": ("Язык экрана Q2", "Q2 screen language"),
+    "panel_title": ("Панель   /   Без подключения", "Host controls   /   Offline"),
+    "panel_pin": (
+        "Временный PIN   {code}     ·     Автоблокировка   60 с",
+        "Temporary demo PIN   {code}     ·     Auto-lock   60 s",
+    ),
+    "none": ("Нет действий", "No action"),
+    "blocked": ("Заблокировано", "Blocked"),
+    "allowed": ("Разрешено в демо", "Allowed in simulator"),
+    "host_stop": ("Штатный Стоп  /  имитация", "Host STOP  /  simulated"),
+    "lock": ("Заблокировать", "Lock now"),
+    "locked": ("ЗАБЛОКИРОВАНО", "LOCKED"),
+    "open": ("ОТКРЫТО", "OPEN"),
+    "checking": ("Проверка", "Checking"),
+    "wrong": ("Неверный PIN", "Incorrect PIN"),
+    "unload": ("Выгрузить", "Unload"),
+    "move": ("Переместить", "Move"),
+    "cancel": ("Отмена печати", "Cancel print"),
+}
+
+
+def label(language, key, **values):
+    if key in SCENE_NAMES:
+        return key if language == "en" else SCENE_NAMES[key]
+    return TEXT[key][language == "en"].format(**values)
+
+
 def png(frame):
     """Encode the exact 480x272 renderer output using the standard library."""
 
@@ -80,7 +135,8 @@ def png(frame):
 
 
 class Demo:
-    def __init__(self, clock=time.monotonic, *, with_stop=False):
+    def __init__(self, clock=time.monotonic, *, with_stop=False, language="ru"):
+        self.language = language
         self.clock = clock
         self.cfg = None
         self.scene = "Printing"
@@ -177,15 +233,16 @@ class Demo:
             stop=self.stop,
             hold=self.hold.progress,
             phase=self.phase,
+            language=self.language,
         )
 
 
-def snapshots():
+def snapshots(language="ru"):
     """Named review frames, with synthetic temperatures and no PIN material."""
     for scene in ("Idle", "Printing", "Finished"):
-        yield scene.lower(), ui.render(job=SCENES[scene], keypad=False)
+        yield scene.lower(), ui.render(job=SCENES[scene], keypad=False, language=language)
     job = SCENES["Printing"]
-    yield "keypad", ui.render(2, job=job)
+    yield "keypad", ui.render(2, job=job, language=language)
     for name, keypad, progress in (
         ("stop", False, 0),
         ("stop-keypad", True, 0),
@@ -194,29 +251,46 @@ def snapshots():
         yield (
             name,
             ui.render(
-                2 if keypad else 0, job=job, keypad=keypad, stop=ui.StopState.READY, hold=progress
+                2 if keypad else 0,
+                job=job,
+                keypad=keypad,
+                stop=ui.StopState.READY,
+                hold=progress,
+                language=language,
             ),
         )
 
 
-def run_panel():
+def write_snapshots(folder, language):
+    suffix = "-en" if language == "en" else ""
+    for name, frame in snapshots(language):
+        image = png(frame)
+        (folder / f"{name}{suffix}.png").write_bytes(image)
+        if language == "ru" and name == "keypad":
+            (folder.parent / "preview.png").write_bytes(image)
+
+
+def run_panel(language="en"):
     """Simulate an application that already owns its controls. No device I/O."""
     import secrets
     import tkinter as tk
 
     from qidi_child_lock.panel import ActionLock
 
+    def tr(key, **values):
+        return label(language, key, **values)
+
     root = tk.Tk()
-    root.title("Q2   /   Host controls   /   Offline")
+    root.title("Q2   /   " + tr("panel_title"))
     root.configure(bg="#10151e", padx=22, pady=18)
     code = f"{secrets.randbelow(10000):04d}"
     guard = ActionLock(config.change_pin(dict(config.DEFAULT, auto=True), code))
     held = set()
-    message = tk.StringVar(value="No action")
+    message = tk.StringVar(value=tr("none"))
     state = tk.StringVar()
     scene = tk.StringVar(value="Idle")
 
-    def label(**kw):
+    def caption(**kw):
         tk.Label(root, fg="#e1edf6", bg="#10151e", font=("Segoe UI", 12), **kw).pack(pady=5)
 
     def row():
@@ -238,8 +312,8 @@ def run_panel():
         b.pack(side="left", padx=3, ipady=5)
         return b
 
-    label(text="OFFLINE   /   NO PRINTER CONNECTION")
-    label(text=f"Temporary demo PIN   {code}     ·     Auto-lock   60 s")
+    caption(text=tr("offline"))
+    caption(text=tr("panel_pin", code=code))
     modes = row()
     for name in ("Idle", "Printing", "Finished", "No data"):
 
@@ -247,12 +321,12 @@ def run_panel():
             scene.set(n)
             guard.cancel()
 
-        button(modes, name, command=select)
-    label(textvariable=state)
+        button(modes, tr(name), command=select)
+    caption(textvariable=state)
     controls = row()
 
     def ordinary(name):
-        widget = button(controls, name, width=12)
+        widget = button(controls, tr(name), width=14)
         ticket = None
 
         def press(_):
@@ -264,63 +338,66 @@ def run_panel():
             inside = widget.winfo_containing(event.x_root, event.y_root) is widget
             allowed = guard.finish(widget if inside else None, ticket)
             ticket = None
-            message.set(name + ("  /  allowed in simulator" if allowed else "  /  blocked"))
+            message.set(tr(name) + "  /  " + tr("allowed" if allowed else "blocked"))
 
         widget.bind("<ButtonPress-1>", press)
         widget.bind("<ButtonRelease-1>", release)
 
-    for name in ("Unload", "Move", "Cancel print"):
+    for name in ("unload", "move", "cancel"):
         ordinary(name)
 
     # The host owns this callback. It never consults a lock, PIN, or status feed.
     stop = button(controls, "STOP", width=8, color="#963d3d")
-    stop.bind("<ButtonPress-1>", lambda _: message.set("Host STOP  /  simulated"))
-    label(textvariable=message)
+    stop.bind("<ButtonPress-1>", lambda _: message.set(tr("host_stop")))
+    caption(textvariable=message)
     for keys in ("123", "456", "789", "C0<"):
         keys_row = row()
         for digit in keys:
             button(keys_row, digit, command=lambda d=digit: guard.key(d))
-    button(row(), "Lock now", width=32, command=guard.lock)
+    button(row(), tr("lock"), width=32, command=guard.lock)
     root.bind_all("<ButtonPress-1>", lambda e: held.add(e.num), add="+")
     root.bind_all("<ButtonRelease-1>", lambda e: held.discard(e.num), add="+")
 
     def refresh():
         guard.tick(contacts=bool(held))
-        status = "LOCKED" if guard.locked else "OPEN"
+        status = tr("locked" if guard.locked else "open")
         if guard.checking:
-            status = "Checking"
+            status = tr("checking")
         elif guard.wrong:
-            status = "Incorrect PIN"
-        state.set(f"{scene.get()}    /    {status}    {'●' * guard.count}")
+            status = tr("wrong")
+        state.set(f"{tr(scene.get())}    /    {status}    {'●' * guard.count}")
         root.after(40, refresh)
 
     refresh()
     root.mainloop()
 
 
-def run():
+def run(*, with_stop=False, language="ru", screen_language="ru"):
     import tkinter as tk
 
+    def tr(key):
+        return label(language, key)
+
     window = tk.Tk()
-    window.title("Q2 Child Lock   /   Предпросмотр")
+    window.title("Q2 Child Lock   /   " + tr("title"))
     window.configure(bg="#10151e")
     window.resizable(False, False)
-    model = Demo(with_stop="--with-stop" in sys.argv)
+    model = Demo(with_stop=with_stop, language=screen_language)
     scale = 2 if window.winfo_screenwidth() >= 1080 and window.winfo_screenheight() >= 800 else 1
 
-    def label(text, color):
+    def caption(text, color):
         view = tk.Label(window, text=text, fg=color, bg="#10151e", font=("Segoe UI", 11))
         view.pack(pady=5)
         return view
 
-    label("Демонстрация    /    Без подключения к принтеру", "#75bcff")
+    caption(tr("offline"), "#75bcff")
     buttons = tk.Frame(window, bg="#10151e")
     buttons.pack()
     screen = tk.Canvas(
         window, width=ui.W * scale, height=ui.H * scale, highlightthickness=0, bg="#10151e"
     )
     screen.pack()
-    hint = label("", "#f5faff")
+    hint = caption("", "#f5faff")
     start = None
 
     def draw():
@@ -328,24 +405,21 @@ def run():
         screen.image = tk.PhotoImage(data=png(model.frame())).zoom(scale)
         screen.create_image(0, 0, anchor="nw", image=screen.image)
         if model.hold.progress:
-            hint.configure(text="Держите 2 с. Для отмены отпустите или уведите палец.")
+            key = "hold"
         elif model.stop is ui.StopState.DEMO:
-            hint.configure(text="Имитация остановки. Выберите режим для сброса.")
+            key = "simulated"
         elif model.unlocked:
-            hint.configure(text="Коснитесь экрана для блокировки или подождите 60 с.")
+            key = "unlocked"
         else:
-            hint.configure(
-                text="Нажмите замок слева вверху и задайте тестовый PIN из 4 цифр."
-                if model.cfg is None
-                else "Нажмите замок и введите PIN. Закрытие окна сбросит код."
-            )
+            key = "create" if model.cfg is None else "enter"
+        hint.configure(text=tr(key))
 
     def choose(scene):
         nonlocal start
         start = None
         model.choose(scene)
         for button in buttons.winfo_children():
-            button.configure(bg="#196581" if button["text"] == SCENE_NAMES[scene] else "#263749")
+            button.configure(bg="#196581" if button["text"] == tr(scene) else "#263749")
         draw()
 
     def down(event):
@@ -389,21 +463,43 @@ def run():
         model.stop = ui.StopState.READY if variant.get() else None
         draw()
 
+    def switch_language():
+        nonlocal start
+        start = None
+        model.hold.cancel()
+        model.language = selected.get()
+        draw()
+
+    controls = tk.Frame(window, bg="#10151e")
+    controls.pack(pady=5)
+    selected = tk.StringVar(value=model.language)
+    tk.Label(controls, text=tr("screen"), bg="#10151e", fg="white").pack(side="left")
+    for code in ("ru", "en"):
+        tk.Radiobutton(
+            controls,
+            text=code.upper(),
+            value=code,
+            variable=selected,
+            command=switch_language,
+            bg="#10151e",
+            fg="white",
+            selectcolor="#263749",
+        ).pack(side="left")
     variant = tk.BooleanVar(value=model.stop is not None)
     tk.Checkbutton(
-        window,
-        text="Показывать «Стоп» во время печати",
+        controls,
+        text=tr("stop"),
         variable=variant,
         command=toggle,
         bg="#10151e",
         fg="white",
         selectcolor="#263749",
-    ).pack(pady=5)
+    ).pack(side="left", padx=8)
 
     for scene in SCENES:
         tk.Button(
             buttons,
-            text=SCENE_NAMES[scene],
+            text=tr(scene),
             command=lambda name=scene: choose(name),
             fg="white",
             font=("Segoe UI", 10),
@@ -421,13 +517,20 @@ def run():
 
 
 if __name__ == "__main__":
-    if "--snapshots" in sys.argv:
-        folder = Path(__file__).resolve().parent
-        for name, frame in snapshots():
-            (folder / f"{name}.png").write_bytes(png(frame))
-            if name == "keypad":
-                (folder.parent / "preview.png").write_bytes(png(frame))
-    elif "--panel" in sys.argv:
-        run_panel()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--language", choices=("ru", "en"))
+    parser.add_argument("--screen-language", choices=("ru", "en"), default="ru")
+    parser.add_argument("--with-stop", action="store_true")
+    parser.add_argument("--snapshots", action="store_true")
+    parser.add_argument("--panel", action="store_true")
+    args = parser.parse_args()
+    if args.snapshots:
+        write_snapshots(Path(__file__).resolve().parent, args.screen_language)
+    elif args.panel:
+        run_panel(args.language or "en")
     else:
-        run()
+        run(
+            with_stop=args.with_stop,
+            language=args.language or "ru",
+            screen_language=args.screen_language,
+        )

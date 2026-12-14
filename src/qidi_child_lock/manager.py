@@ -26,6 +26,7 @@ class Manager:
         authorize=None,
         feed=None,
         stop=None,
+        language="ru",
     ):
         self.touch, self.overlay, self.guard = touch, overlay, guard
         self.cfg, self.matrix, self.clock = config.validate(cfg), matrix, clock
@@ -33,6 +34,7 @@ class Manager:
         self.authorize = authorize
         self.feed = feed
         self.stop = stop
+        self.language = language
         self.stop_state = None
         self.feedback = None
         self.stop_wait_clear = False
@@ -116,7 +118,9 @@ class Manager:
                     self.view = ui.Notice.UNAVAILABLE
                 if self.stop and not test and ui.is_printing(self.view):
                     self.stop_state = self.stop.poll()
-                frame = ui.render(keypad=test, job=self.view, stop=self.stop_state)
+                frame = ui.render(
+                    keypad=test, job=self.view, stop=self.stop_state, language=self.language
+                )
                 self.check_age()
                 self.overlay.show(frame)
                 if self.clock() - self.guard.last >= MAX_AGE:
@@ -180,6 +184,7 @@ class Manager:
             feedback=self.feedback,
             hold=self.hold.progress,
             phase=self.phase,
+            language=self.language,
         )
         self.check_age()
         self.overlay.paint(frame)

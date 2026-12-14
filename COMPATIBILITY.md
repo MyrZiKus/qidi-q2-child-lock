@@ -25,6 +25,7 @@ Firmware and kernel values below are test inputs. A simulated version change exe
 | Simulated Q2 on Linux | — | — | 0.5.0 | Installer | 2026-12-14 | [Maintenance tests](desktop/test_maintenance.py) covered replacement, rollback and recovery with a temporary filesystem and simulated services. |
 | Simulated Q2 | 01.01.02.01 | 5.10.160 | 0.5.0 | Diagnostic report | 2026-12-14 | [Diagnostic tests](desktop/test_diagnostics.py) supplied device and system information to the report generator. |
 | Simulated Q2 | 01.01.02.01 → 01.01.03.04 | 5.10.160 | 0.5.0 | With STOP saved in preferences | 2026-12-14 | [Firmware preparation tests](desktop/test_firmware.py) exercised encrypted backup and comparison with a changed firmware value. |
+| Desktop and simulated Q2 | — | — | 0.6.0 | Standard and with STOP | 2026-12-14 | [Bilingual screen tests](tests/test_languages.py) covered both layouts and PIN entry. [Maintenance tests](desktop/test_maintenance.py) covered the language preference across update and rollback. |
 
 The [research notes](RESEARCH.md) also mention Q2 firmware 01.01.02.03 in another project's documentation. That observation provides no Child Lock test result.
 

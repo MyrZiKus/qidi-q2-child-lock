@@ -103,13 +103,16 @@ The four ASCII digits are collected through a non-echoing terminal and confirmed
 
 ## Panel artwork
 
-The 480 × 272 panel and the desktop preview use the same XR24 frame. The renderer receives the digit count only. It combines pre-rendered Russian labels, icons and numerals from [art.py](src/qidi_child_lock/art.py) with progress bars. The Stop target and all key rectangles are fixed. The printer needs only the Python standard library. The hold ring uses 32 steps plus its resting state.
+The 480 × 272 panel and the desktop preview use the same XR24 frame. The renderer receives the digit count only. It combines pre-rendered Russian and English labels, icons and numerals from [art.py](src/qidi_child_lock/art.py) with progress bars. The Stop target and all key rectangles are fixed. The printer needs only the Python standard library. The hold ring uses 32 steps plus its resting state.
+
+The service reads the optional private file `/etc/qidi-child-lock/language.json` once at startup. Russian is the default for a missing or invalid preference. Diagnostics flags invalid values without exposing file contents. The installer writes the preference atomically under the setup and panel locks while the service is inactive and disabled. Updates and rollback between language-aware versions preserve this file. When the target lacks the language module, rollback saves the original bytes in the pending journal and removes the preference before committing. Otherwise the older uninstaller would leave a nonempty settings directory. Recovery restores the bytes if the rollback fails or is interrupted. The strict PIN configuration schema stays unchanged.
 
 For artwork changes, use a development machine with Python and Pillow (tested with 10.4). Download the original variable font `Manrope[wght].ttf` from the [pinned Google Fonts directory](https://github.com/google/fonts/tree/b31870aff700ab7a1d74fa0c6887d95beb9e0037/ofl/manrope). See the [Manrope copyright and SIL Open Font License](demo/Manrope-OFL.txt). The builder checks the font digest. Font rendering can vary with the installed FreeType version.
 
 ```sh
 python demo/build_art.py "path/to/Manrope[wght].ttf"
 python demo/preview.pyw --snapshots
+python demo/preview.pyw --snapshots --screen-language en
 ```
 
 Review the regenerated PNGs before committing them. The screenshots use simulated values. No font file or Pillow installation is needed to run the preview.

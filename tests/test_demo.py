@@ -3,6 +3,7 @@
 import runpy
 import zlib
 from pathlib import Path
+from string import Formatter
 
 import pytest
 
@@ -18,6 +19,40 @@ def click(model, rect):
     x, y, w, h = rect
     point = x + w // 2, y + h // 2
     model.up(point, point)
+
+
+def test_preview_translations(preview):
+    assert preview["SCENES"].keys() == preview["SCENE_NAMES"].keys()
+    for key in (*preview["TEXT"], *preview["SCENES"]):
+        ru, en = (preview["label"](language, key, code="1234") for language in ("ru", "en"))
+        assert ru and en and ru != en
+    for ru, en in preview["TEXT"].values():
+        assert [field for _, field, _, _ in Formatter().parse(ru)] == [
+            field for _, field, _, _ in Formatter().parse(en)
+        ]
+
+
+@pytest.mark.parametrize("with_stop", [False, True])
+@pytest.mark.parametrize("keypad", [False, True])
+def test_screen_language_is_local_to_preview(preview, with_stop, keypad):
+    model = preview["Demo"](lambda: 0, with_stop=with_stop, language="en")
+    if keypad:
+        model.press("PIN")
+        model.press("1")
+    for scene, job in preview["SCENES"].items():
+        model.choose(scene)
+        model.language = "en"
+        english = model.frame()
+        assert english == ui.render(
+            int(keypad), job=job, keypad=keypad, stop=model.stop, language="en"
+        )
+        model.language = "ru"
+        russian = model.frame()
+        assert english != russian and len(english) == len(russian) == 480 * 272 * 4
+        assert model.pin == ("1" if keypad else "")
+        assert model.until == (15 if keypad else None)
+        assert not model.unlocked
+        assert model.stop is (ui.StopState.READY if with_stop else None)
 
 
 def test_telemetry_neither_unlocks_nor_ends_an_authorized_session(preview):
@@ -115,6 +150,20 @@ def test_preview_scene_switch_and_pin(preview):
     assert model.unlocked and not model.pin
 
 
+def test_english_snapshots_leave_russian_artwork_untouched(preview, tmp_path):
+    folder = tmp_path / "demo"
+    folder.mkdir()
+    root = tmp_path / "preview.png"
+    root.write_bytes(b"original")
+    (folder / "keypad.png").write_bytes(b"original")
+    preview["write_snapshots"](folder, "en")
+    assert root.read_bytes() == (folder / "keypad.png").read_bytes() == b"original"
+    for name, frame in preview["snapshots"]("ru"):
+        english = (folder / f"{name}-en.png").read_bytes()
+        assert english.startswith(b"\x89PNG") and english != preview["png"](frame)
+    assert len(list(folder.iterdir())) == 8
+
+
 def test_demo_snapshots_show_current_controls(preview):
     root = Path(__file__).parents[1] / "demo"
     model = preview["Demo"]()
@@ -139,7 +188,8 @@ def test_demo_snapshots_show_current_controls(preview):
 
 @pytest.mark.parametrize("keypad", [False, True])
 @pytest.mark.parametrize("stop", [None, *ui.StopState])
-def test_panel_extremes(preview, keypad, stop):
+@pytest.mark.parametrize("language", ["ru", "en"])
+def test_panel_extremes(preview, keypad, stop, language):
     # The longest numbers, missing data and stop responses must fit without
     # painting over any keypad target. XR24 leaves the fourth byte unused.
     jobs = [
@@ -154,7 +204,7 @@ def test_panel_extremes(preview, keypad, stop):
         if isinstance(job, ui.JobView)
     ]
     for job in jobs:
-        frame = ui.render(4, job=job, keypad=keypad, stop=stop)
+        frame = ui.render(4, job=job, keypad=keypad, stop=stop, language=language)
         assert len(frame) == ui.W * ui.H * 4
         assert frame[3::4] == bytes(ui.W * ui.H)
         if keypad:
@@ -162,7 +212,8 @@ def test_panel_extremes(preview, keypad, stop):
                 target = b"".join(
                     frame[(i * ui.W + x) * 4 : (i * ui.W + x + w) * 4] for i in range(y, y + h)
                 )
-                assert target == ui.bitmap("key" + key)
+                tile = "en-keyC" if language == "en" and key == "C" else "key" + key
+                assert target == ui.bitmap(tile)
 
 
 def test_stop_progress_and_feedback():

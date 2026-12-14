@@ -12,7 +12,7 @@ import time
 from contextlib import closing, nullcontext
 from pathlib import Path
 
-from . import config, display, touch
+from . import config, display, language, touch
 from .manager import Manager
 from .owner import InputOwner
 from .safety import Guard, LocalLease, TrialGuard
@@ -230,6 +230,7 @@ def run(stage):
                 cfg,
                 profile.get("matrix"),
                 authorize=authorize,
+                language=language.current(),
                 feed=feed,
                 stop=StopButton() if daemon and profile.get("stop_button") is True else None,
             )

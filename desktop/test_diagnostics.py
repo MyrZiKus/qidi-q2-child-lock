@@ -145,7 +145,7 @@ def test_invalid_or_pending_backup(device):
     data = m.snapshot(
         dict(
             action="update",
-            marker="",
+            marker=m.read_file(m.APP / ".managed", private=True),
             target=m.package_marker(device),
             files=m.installed(m.layout(device)),
             profile=None,
@@ -223,3 +223,38 @@ def test_first_operation_after_boot_holds_lock(tmp_path, monkeypatch, first, sec
     execute.side_effect = None
     run(second)
     assert execute.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{}",
+        "null",
+        '{"language":"zh"}',
+        '{"language":false}',
+        "not JSON",
+        '{"language":"en","extra":1}',
+    ],
+)
+def test_unknown_language_falls_back_without_leaking_input(device, raw, capsys):
+    from qidi_child_lock import language
+
+    profile = config.read(config.PROFILE)
+    profile["firmware"] = "01.01.02.01"
+    config.PROFILE.write_text(json.dumps(profile))
+    m.atomic_write(language.path(), raw, 0o600)
+    assert language.current() == "ru"
+    on_q2.execute("diagnose", "standard", device, lang="ru")
+    text = capsys.readouterr().out
+    assert "Язык экрана Q2" in text and d.VALUES["fallback"][0] in text
+    assert raw not in text
+    on_q2.execute("diagnose", "standard", device, stream=True)
+    report = d.parse(capsys.readouterr().out)
+    assert report["language"] == "fallback"
+    assert d.guidance(report) == "language"
+    for lang in (0, 1):
+        assert d.render(report, lang).endswith(d.GUIDANCE["language"][lang])
+    assert d.guidance(dict(report, pending="valid")) == "pending"
+    assert d.guidance(dict(report, profile="mismatch")) == "mismatch"
+    assert d.guidance(dict(report, settings="unsafe")) == "inspect"
+    assert language.path().read_text() == raw

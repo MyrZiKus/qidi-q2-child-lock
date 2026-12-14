@@ -13,8 +13,6 @@ import zlib
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-
 S = 4
 ROOT = Path(__file__).resolve().parents[1]
 FONT_SHA = "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6"
@@ -27,29 +25,68 @@ TEXT, SUB, BLUE, GREEN, AMBER, RED = (
     "#ffba76",
     "#ff878a",
 )
-LABELS = {
-    "STARTING": ("Запуск", BLUE),
-    "PRINTING": ("Идёт печать", BLUE),
-    "HEATING": ("Нагрев", AMBER),
-    "COOLING": ("Остывание", BLUE),
-    "PAUSED": ("Пауза", AMBER),
-    "FINISHED": ("Готово", GREEN),
-    "BUSY": ("Занят", AMBER),
-    "STANDBY": ("Ожидание", SUB),
-    "IDLE": ("Простой", SUB),
-    "FAULT": ("Ошибка", RED),
-    "UNAVAILABLE": ("Нет данных", AMBER),
+# Keep each pair together so the offline tests can check the catalog without Pillow.
+CAPTIONS = {
+    "STARTING": ("Запуск", "Starting"),
+    "PRINTING": ("Идёт печать", "Printing"),
+    "HEATING": ("Нагрев", "Heating"),
+    "COOLING": ("Остывание", "Cooling"),
+    "PAUSED": ("Пауза", "Paused"),
+    "FINISHED": ("Готово", "Finished"),
+    "BUSY": ("Занят", "Busy"),
+    "STANDBY": ("Ожидание", "Standby"),
+    "IDLE": ("Простой", "Idle"),
+    "FAULT": ("Ошибка", "Error"),
+    "UNAVAILABLE": ("Нет данных", "No data"),
+    "empty-STARTING": ("Инициализация принтера…", "Initializing printer…"),
+    "empty-IDLE": ("Принтер в простое", "Printer idle"),
+    "empty-UNAVAILABLE": ("Нет данных о принтере", "No printer data"),
+    "empty-FAULT": ("Ошибка принтера", "Printer error"),
+    "title-PAUSED": ("Печать на паузе", "Print paused"),
+    "nozzle": ("Сопло", "Nozzle"),
+    "bed": ("Стол", "Bed"),
+    "chamber": ("Камера", "Chamber"),
+    "left": ("Осталось", "Time left"),
+    "end": ("Завершение", "Finish time"),
+    "layer": ("Слой", "Layer"),
+    "header": ("Экран заблокирован", "Screen locked"),
+    "open": ("Экран разблокирован", "Screen unlocked"),
+    "hint": ("Для ввода PIN нажмите на замок", "Tap the lock to enter your PIN"),
+    "keyC": ("Сброс", "Clear"),
+    "PIN": ("Введите PIN", "Enter PIN"),
+    "CHECK": ("Проверяем…", "Checking…"),
+    "WRONG": ("Неверный PIN", "Incorrect PIN"),
+    "LIFT": ("Уберите палец", "Lift your finger"),
+    "stop": ("СТОП", "STOP"),
+    "hold": ("Держать 2 с", "Hold for 2 s"),
+    "SENDING": ("Отправляем…", "Sending…"),
+    "FAILED": ("Нет ответа", "No response"),
+    "ACK": ("Запрос принят", "Request accepted"),
+    "DEMO": ("Имитация", "Simulation"),
 }
-READINGS = ("Сопло", "Стол", "Камера")
+LABELS = {
+    "STARTING": BLUE,
+    "PRINTING": BLUE,
+    "HEATING": AMBER,
+    "COOLING": BLUE,
+    "PAUSED": AMBER,
+    "FINISHED": GREEN,
+    "BUSY": AMBER,
+    "STANDBY": SUB,
+    "IDLE": SUB,
+    "FAULT": RED,
+    "UNAVAILABLE": AMBER,
+}
+READINGS = ("nozzle", "bed", "chamber")
 MESSAGES = {
-    "PIN": ("Введите PIN", TEXT),
-    "CHECK": ("Проверяем…", BLUE),
-    "WRONG": ("Неверный PIN", RED),
-    "LIFT": ("Уберите палец", BLUE),
-    "SENDING": ("Отправляем…", SUB),
-    "FAILED": ("Нет ответа", RED),
-    "ACK": ("Запрос принят", GREEN),
-    "DEMO": ("Имитация", AMBER),
+    "PIN": TEXT,
+    "CHECK": BLUE,
+    "WRONG": RED,
+    "LIFT": BLUE,
+    "SENDING": SUB,
+    "FAILED": RED,
+    "ACK": GREEN,
+    "DEMO": AMBER,
 }
 tiles = {}
 
@@ -112,13 +149,15 @@ class Tile:
             self.path([(x - 7, y - 4), (x + 8, y - 4)], c, 1.5)
             self.rect(x - 4, y, 8, 5, 1, c)
 
-    def save(self, name):
+    def save(self, name, lang=0):
+        if lang:
+            name = "en-" + name
         assert name not in tiles
         tiles[name] = self.image.resize((self.w, self.h), Image.Resampling.LANCZOS)
 
 
-def keys():
-    for k in "123456789C0<":
+def keys(lang):
+    for k in "C" if lang else "123456789C0<":
         t = Tile(80, 56)
         t.rect(
             0,
@@ -130,7 +169,7 @@ def keys():
             "#394b62" if k.isdigit() else "#273e56",
         )
         if k == "C":
-            t.label("Сброс", 40, 28, 16, BLUE)
+            t.label(CAPTIONS["keyC"][lang], 40, 28, 16, BLUE)
         elif k == "<":
             t.path(
                 [(24, 28), (33, 18), (54, 18), (56, 20), (56, 36), (54, 38), (33, 38), (24, 28)],
@@ -141,7 +180,9 @@ def keys():
             t.path([(38, 32), (46, 24)], BLUE, 2)
         else:
             t.label(k, 40, 28, 28, TEXT, 700)
-        t.save("key" + k)
+        t.save("key" + k, lang)
+    if lang:
+        return
     for i in range(5):
         t = Tile(104, 18, PANEL)
         for j in range(4):
@@ -149,13 +190,32 @@ def keys():
         t.save("dots" + str(i))
 
 
-def controls():
+def controls(lang):
     t = Tile(440, 46)
     t.rect(3, 3, 40, 40, 13, "#203044")
     t.lock(23, 23, BLUE)
     t.label("QIDI Q2", 54, 23, 20, TEXT, 750, "left")
-    t.label("Экран заблокирован", 434, 23, 15, SUB, 550, "right")
-    t.save("header")
+    t.label(CAPTIONS["header"][lang], 434, 23, 15, SUB, 550, "right")
+    t.save("header", lang)
+    t = Tile(290, 35)
+    t.label(CAPTIONS["open"][lang], 145, 17, 23, GREEN)
+    t.save("open", lang)
+    t = Tile(260, 30)
+    t.label(CAPTIONS["hint"][lang], 130, 15, 15, SUB, 550)
+    t.save("hint", lang)
+    for name, c in MESSAGES.items():
+        for compact in (True, False):
+            t = Tile(162 if compact else 260, 26, PANEL if compact else BG)
+            t.label(CAPTIONS[name][lang], t.w / 2, 13, 16 if compact else 17, c)
+            t.save(("pin-" if compact else "feedback-") + name, lang)
+    t = Tile(156, 48, BG)
+    t.rect(0, 0, 156, 48, 11, "#49252e", "#99505a")
+    t.label(CAPTIONS["stop"][lang], 99, 14, 16, "#ffabb0", 800)
+    t.label(CAPTIONS["hold"][lang], 99, 33, 13, "#ffced0", 600)
+    t.save("stop", lang)
+
+
+def panels():
     t = Tile(184, 248)
     t.rect(0, 0, 184, 248, 14, PANEL)
     t.save("panel")
@@ -163,25 +223,9 @@ def controls():
     t.rect(3, 1, 52, 52, 26, "#25364a")
     t.lock(29, 27, BLUE)
     t.save("lock")
-    t = Tile(290, 35)
-    t.label("Экран разблокирован", 145, 17, 23, GREEN)
-    t.save("open")
-    t = Tile(260, 30)
-    t.label("Для ввода PIN нажмите на замок", 130, 15, 15, SUB, 550)
-    t.save("hint")
-    for name, (label, c) in MESSAGES.items():
-        for compact in (True, False):
-            t = Tile(162 if compact else 260, 26, PANEL if compact else BG)
-            t.label(label, t.w / 2, 13, 16 if compact else 17, c)
-            t.save(("pin-" if compact else "feedback-") + name)
     t = Tile(184, 181)
     t.rect(0, 0, 184, 181, 14, PANEL)
     t.save("short-panel")
-    t = Tile(156, 48, BG)
-    t.rect(0, 0, 156, 48, 11, "#49252e", "#99505a")
-    t.label("СТОП", 99, 14, 16, "#ffabb0", 800)
-    t.label("Держать 2 с", 99, 33, 13, "#ffced0", 600)
-    t.save("stop")
     for i in range(33):
         t = Tile(40, 40, "#49252e")
         t.pen.ellipse(box((4, 4, 36, 36)), outline="#a45560", width=3 * S)
@@ -191,17 +235,21 @@ def controls():
         t.save("ring" + str(i))
 
 
-def readings():
-    for i, label in enumerate(READINGS):
+def readings(lang):
+    for i, name in enumerate(READINGS):
+        label = CAPTIONS[name][lang]
         t = Tile(136, 58)
         t.rect(0, 0, t.w, t.h, 11, PANEL)
         t.sensor(i, 21, 17)
         t.label(label, 38, 17, 14, SUB, 600, "left")
-        t.save("card" + str(i))
+        t.save("card" + str(i), lang)
         t = Tile(96, 22, PANEL)
         t.sensor(i, 11, 11)
         t.label(label, 28, 11, 14, SUB, 600, "left")
-        t.save("row" + str(i))
+        t.save("row" + str(i), lang)
+
+
+def numbers():
     for face, size, w, h, bg in [
         ("temp", 21, 15, 24, PANEL),
         ("mini", 15, 10, 19, PANEL),
@@ -216,7 +264,11 @@ def readings():
         t = Tile(round(size * (1.15 if unit == "°C" else 1.05)), h, bg)
         t.label(unit, t.w / 2, h / 2, size * 0.86 if unit == "°C" else size, TEXT, 700)
         t.save(face + unit)
-    for name, (label, c) in LABELS.items():
+
+
+def states(lang):
+    for name, c in LABELS.items():
+        label = CAPTIONS[name][lang]
         t = Tile(290, 38)
         t.rect(0, 3, 32, 32, 10, "#202d3f")
         if name == "PAUSED":
@@ -240,53 +292,53 @@ def readings():
             730,
             "left",
         )
-        t.save("status-" + name)
+        t.save("status-" + name, lang)
         t = Tile(168, 25, PANEL)
         t.label(label, 84, 12.5, 18, c, 700)
-        t.save("compact-" + name)
-    for name, text in (
-        ("STARTING", "Инициализация принтера…"),
-        ("IDLE", "Принтер в простое"),
-        ("UNAVAILABLE", "Нет данных о принтере"),
-        ("FAULT", "Ошибка принтера"),
-    ):
+        t.save("compact-" + name, lang)
+    for name in ("STARTING", "IDLE", "UNAVAILABLE", "FAULT"):
         t = Tile(416, 42)
-        t.label(text, 208, 21, 24, LABELS[name][1])
-        t.save("empty-" + name)
+        t.label(CAPTIONS["empty-" + name][lang], 208, 21, 24, LABELS[name])
+        t.save("empty-" + name, lang)
 
 
-def job_details():
+def job_details(lang):
     for name in ("PRINTING", "PAUSED"):
         t = Tile(324, 52)
         t.rect(3, 5, 40, 40, 13, "#203044")
         t.lock(23, 25, BLUE)
-        label = "Печать на паузе" if name == "PAUSED" else "Идёт печать"
+        label = CAPTIONS["title-PAUSED" if name == "PAUSED" else name][lang]
         t.label(label, 56, 14, 23, AMBER if name == "PAUSED" else TEXT, 750, "left")
-        t.save("title-" + name)
-    for name, label in (("left", "Осталось"), ("end", "Завершение"), ("layer", "Слой")):
+        t.save("title-" + name, lang)
+    for name in ("left", "end", "layer"):
         t = Tile(132, 20)
-        t.label(label, 0, 10, 14, SUB, 550, "left")
-        t.save("metric-" + name)
+        t.label(CAPTIONS[name][lang], 0, 10, 14, SUB, 550, "left")
+        t.save("metric-" + name, lang)
     t = Tile(72, 20, PANEL)
-    t.label("Осталось", 0, 10, 14, BLUE, 650, "left")
-    t.save("compact-left")
-    for i, label in enumerate(READINGS):
+    t.label(CAPTIONS["left"][lang], 0, 10, 14, BLUE, 650, "left")
+    t.save("compact-left", lang)
+    for i, name in enumerate(READINGS):
         t = Tile(66, 20, PANEL)
-        t.label(label, 0, 10, 14, SUB, 600, "left")
-        t.save("sensor-" + str(i))
+        t.label(CAPTIONS[name][lang], 0, 10, 14, SUB, 600, "left")
+        t.save("sensor-" + str(i), lang)
 
+
+def glyphs():
     basic = "0123456789 /:—°Cчмин"
     latin = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     russian = "".join(chr(i) for i in range(ord("А"), ord("я") + 1)) + "ёЁ"
     for face, size, weight, color, bg, chars in [
         ("detail", 14, 550, SUB, BG, latin + russian + basic + ".,-_+()[]!?%#=…"),
         ("metric", 19, 700, TEXT, BG, basic),
-        ("left", 19, 700, BLUE, BG, basic),
+        ("left", 19, 700, BLUE, BG, basic + "hmin"),
         ("heat", 18, 700, TEXT, PANEL, basic),
-        ("small", 14, 650, TEXT, PANEL, basic),
+        ("small", 14, 650, TEXT, PANEL, basic + "hmin"),
     ]:
         f = font(size, weight)
+        missing = bytes(f.getmask("\uffff"))
         for ch in sorted(set(chars)):
+            if bytes(f.getmask(ch)) == missing:
+                raise ValueError(f"Missing glyph: {ch!r}")
             a, _, b, _ = f.getbbox(ch, anchor="ls")
             t = Tile(max(1, round((b - a) / S)), size + 6, bg)
             t.pen.text((-a, (size + 1) * S), ch, font=f, fill=color, anchor="ls")
@@ -294,16 +346,24 @@ def job_details():
 
 
 def generate():
-    keys()
-    controls()
-    readings()
-    job_details()
+    panels()
+    numbers()
+    glyphs()
+    for lang in (0, 1):
+        keys(lang)
+        controls(lang)
+        readings(lang)
+        states(lang)
+        job_details(lang)
     # One indexed atlas keeps the offline installer small. Adjacent animation
     # frames compress well together. Restore flat colors exactly at tile edges.
-    width = max(tile.width for tile in tiles.values())
-    atlas = Image.new("RGB", (width, sum(tile.height for tile in tiles.values())), BG)
+    # Keep the original Russian palette stable when adding translated captions.
+    extra = {face + str(ord(ch)) for face in ("left", "small") for ch in "hmin"}
+    base = [t for name, t in tiles.items() if not name.startswith("en-") and name not in extra]
+    width = max(tile.width for tile in base)
+    atlas = Image.new("RGB", (width, sum(tile.height for tile in base)), BG)
     y = 0
-    for tile in tiles.values():
+    for tile in base:
         atlas.paste(tile, (0, y))
         y += tile.height
     palette = atlas.quantize(200, dither=Image.Dither.NONE)
@@ -331,6 +391,8 @@ def generate():
         out.write(
             '"""Generated by demo/build_art.py. Manrope credits in demo/Manrope-OFL.txt."""\n\n'
         )
+        checksum = hashlib.sha256(repr(CAPTIONS).encode("utf-8")).hexdigest()
+        out.write(f'CAPTIONS_SHA256 = "{checksum}"\n')
         out.write("TILES = {\n")
         for name, tile in tiles.items():
             out.write(f'    "{name}": ({tile.width}, {tile.height}, {len(pixels)}),\n')
@@ -346,6 +408,8 @@ def generate():
 
 
 if __name__ == "__main__":
+    from PIL import Image, ImageDraw, ImageFont
+
     font_data = Path(sys.argv[1]).read_bytes()
     if hashlib.sha256(font_data).hexdigest() != FONT_SHA:
         raise ValueError("Unexpected font file")

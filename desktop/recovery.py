@@ -15,7 +15,8 @@ FIELDS = {"timeout", "stop", "auto", *ENVIRONMENT}
 def validate(data):
     if (
         not isinstance(data, dict)
-        or data.keys() != FIELDS
+        or data.keys() not in (FIELDS, FIELDS | {"language"})
+        or data.get("language", "ru") not in ("ru", "en")
         or type(data["timeout"]) is not int
         or not 1 <= data["timeout"] <= 86400
         or type(data["stop"]) is not bool

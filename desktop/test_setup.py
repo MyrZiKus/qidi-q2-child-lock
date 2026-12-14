@@ -53,6 +53,118 @@ def test_preview_does_not_use_ssh(monkeypatch):
     call.assert_called_once_with([sys.executable, str(ROOT / "demo/preview.pyw"), "--with-stop"])
 
 
+@pytest.mark.parametrize(
+    "language,heading", [("ru", "Язык экрана Q2"), ("en", "Q2 screen language")]
+)
+def test_localized_help(language, heading, capsys):
+    with pytest.raises(SystemExit) as result:
+        setup.main(["--help", "--language", language])
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert heading in output
+    assert "--screen-language" in output and "--language" in output
+    assert all(setup.text(language, action) in output for action in setup.ACTIONS)
+
+
+def test_interactive_menu_keeps_languages_separate(monkeypatch, capsys):
+    call = Mock(return_value=0)
+    monkeypatch.setattr(setup.subprocess, "call", call)
+    monkeypatch.setattr(setup, "deploy", Mock(side_effect=AssertionError))
+    answers = iter(["ru", "1", "en", "д"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert setup.main(["--cli"]) == 0
+    output = capsys.readouterr().out
+    assert "Offline preview" in output and "Предпросмотр" in output
+    call.assert_called_once_with(
+        [
+            sys.executable,
+            str(ROOT / "demo/preview.pyw"),
+            "--with-stop",
+            "--language",
+            "ru",
+            "--screen-language",
+            "en",
+        ]
+    )
+
+
+def test_interactive_language_confirmation(monkeypatch, capsys):
+    deploy = Mock()
+    monkeypatch.setattr(setup, "deploy", deploy)
+    for phrase in ("INSTALL", "LANGUAGE"):
+        answers = iter(["8", "en", "q2.local", "", phrase])
+        monkeypatch.setattr("builtins.input", lambda _: next(answers))
+        result = setup.main(["--language", "ru"])
+        output = capsys.readouterr().out
+        assert "Язык экрана Q2 EN" in output and "автозапуск выключен" in output
+        if phrase == "INSTALL":
+            assert result == 2
+            deploy.assert_not_called()
+        else:
+            assert result == 0
+            deploy.assert_called_once_with(
+                "q2.local", "mks", 22, "language", False, screen_language="en", language="ru"
+            )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["language"],
+        ["language", "--screen-language", "ru", "--with-stop"],
+        ["install", "--screen-language", "fr"],
+        ["diagnose", "--screen-language", "ru"],
+        ["rollback", "--screen-language", "en"],
+        ["update", "--language", "xx"],
+    ],
+)
+def test_invalid_language_arguments_stay_offline(args, monkeypatch):
+    monkeypatch.setattr(setup, "deploy", Mock(side_effect=AssertionError))
+    with pytest.raises(SystemExit) as result:
+        setup.main(args)
+    assert result.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "action,options",
+    [
+        ("install", {"screen_language": "en; true"}),
+        ("install", {"screen_language": ""}),
+        ("language", {}),
+        ("language", {"screen_language": "ru lang=en"}),
+        ("diagnose", {"screen_language": "ru"}),
+        ("remove", {"language": "en\n"}),
+    ],
+)
+def test_deploy_rejects_bad_language_before_ssh(action, options, monkeypatch):
+    monkeypatch.setattr(setup.shutil, "which", Mock(side_effect=AssertionError))
+    with pytest.raises(ValueError):
+        setup.deploy("q2.local", "mks", 22, action, **options)
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        (["diagnose"], ["diagnose", "standard"]),
+        (["diagnose", "--language", "ru"], ["diagnose", "standard", "lang=ru"]),
+        (
+            ["install", "--language", "ru", "--screen-language", "en", "--with-stop"],
+            ["install", "stop", "screen=en", "lang=ru"],
+        ),
+        (["language", "--screen-language", "ru"], ["language", "standard", "screen=ru"]),
+    ],
+)
+def test_remote_language_protocol(monkeypatch, arguments, expected):
+    calls = Mock()
+    monkeypatch.setattr(setup.subprocess, "run", calls)
+    monkeypatch.setattr(setup.shutil, "which", lambda _: "ssh")
+    monkeypatch.setattr("builtins.input", lambda _: arguments[0].upper())
+    assert setup.main([*arguments, "--host", "q2.local"]) == 0
+    upload, execute = calls.call_args_list
+    command = shlex.split(execute.args[0][-1])
+    assert command[command.index("-c") + 3 :] == [*expected, "<", upload.args[0][-1].split()[-1]]
+
+
 def test_cancel_before_connect(monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: "no")
     monkeypatch.setattr(setup, "deploy", Mock(side_effect=AssertionError))
@@ -231,15 +343,20 @@ def test_inactive_install_remove(tmp_path, variant):
     if profile.exists():
         p = json.loads(profile.read_text())
         assert p["stop_button"] and not any(v for k, v in p.items() if k.endswith("_verified"))
+    language = profile.with_name("language.json")
+    language.write_text('{"language":"en"}')
     for name in (".previous.json", ".pending.json"):
         (root / "opt/qidi-child-lock" / name).write_text("test")
     marker = root / "opt/qidi-child-lock/.managed"
     if variant == "--install":
-        marker.write_text("")  # original installations
+        # Original installations predate the language module and manifest.
+        (root / "opt/qidi-child-lock/qidi_child_lock/language.py").unlink()
+        marker.write_text("")
     else:
         marker.write_text(marker.read_text().rstrip() + "\nnew_module\n")
         (root / "opt/qidi-child-lock/qidi_child_lock/new_module.py").write_text("# managed")
     subprocess.run(["sh", "scripts/uninstall.sh"], check=True, env=env, cwd=root)
+    assert not language.exists()
     assert not (root / "opt/qidi-child-lock").exists() and not profile.parent.exists()
     (root / "src/qidi_child_lock/stop.py").unlink()
     assert subprocess.run(cmd, env=env, cwd=root).returncode != 0

@@ -8,14 +8,14 @@ Experimental, offline touchscreen guard for the QIDI Q2. A locked screen hides t
 
 ## Choose the screen
 
-Both layouts use Russian labels on the 480 × 272 panel. During PIN entry, the left column keeps the current status, progress, remaining time and temperatures visible when available. **Сброс** clears all entered digits. The backspace icon removes one digit. [Artwork and rebuild instructions](ARCHITECTURE.md#panel-artwork).
+Both 480 × 272 layouts support Russian (default) and English. Choose **Q2 screen language** under the preview independently of the setup language. Filenames and printer messages stay in their original language. During PIN entry, the left column keeps the current status, progress, remaining time and temperatures visible when available. **Сброс** clears all entered digits. The backspace icon removes one digit. [Artwork and rebuild instructions](ARCHITECTURE.md#panel-artwork).
 
 | Standard · default | With STOP · opt in |
 |---|---|
-| ![Status view](demo/printing.png) | ![Status view with hold-to-stop control](demo/stop.png) |
+| ![Status view](demo/printing-en.png) | ![Status view with hold-to-stop control](demo/stop-en.png) |
 | The lock icon opens PIN entry. No printer commands. | During printing, hold STOP for two seconds to send one request without a PIN. This can end a print and put Klipper in shutdown. |
 
-**[Windows, macOS and Linux installation guide](INSTALL.md)** · [Diagnostic report](INSTALL.md#diagnostic-report) · [Update and rollback](INSTALL.md#update-and-rollback) · [STOP during PIN entry](demo/stop-keypad.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
+**[Windows, macOS and Linux installation guide](INSTALL.md)** · [Diagnostic report](INSTALL.md#diagnostic-report) · [Update and rollback](INSTALL.md#update-and-rollback) · [STOP during PIN entry](demo/stop-keypad-en.png) · [Uninstall](INSTALL.md#remove-or-change-variants)
 
 Before a planned Q2 firmware change, the Windows installer can [save preferences and disable Child Lock](INSTALL.md#prepare-for-a-q2-firmware-change). The installer never flashes the printer. Preparation leaves the touchscreen unguarded. Owner supervision and physical checks are required.
 
@@ -25,9 +25,9 @@ Both editions run on Q2 Linux. The desktop launchers provide an offline preview,
 
 ### Windows setup
 
-Open `QidiChildLock-<version>-Windows.exe` if you have the standalone build, or run `Install-Windows.cmd` from the extracted source package with Python and Tk. The GUI starts in Russian and switches to English with **EN**. Open the [installation guide](INSTALL.md#windows-setup) for dependencies, SSH key verification and optional PIN setup. Use `Install-Windows.cmd --cli` for the console menu.
+Open `QidiChildLock-<version>-Windows.exe` if you have the standalone build, or run `Install-Windows.cmd` from the extracted source package with Python and Tk. The GUI starts in Russian and switches to English with **EN**. The language below the preview applies on a confirmed installation. For an existing installation, use **Set language on Q2** with the service stopped and startup disabled. This preserves the PIN, delay and screen variant. Open the [installation guide](INSTALL.md#windows-setup) for dependencies, SSH key verification and optional PIN setup. Use `Install-Windows.cmd --cli` for the console menu.
 
-![Windows setup with the standard print screen](demo/windows-setup.png)
+![Windows setup with the standard print screen](demo/windows-setup-en.png)
 
 ## Reading the print screen
 
@@ -57,13 +57,13 @@ Tests use simulated input, DRM and printer responses. They also exercise the Uni
 
 ### Interactive preview on a PC
 
-Run `python demo/preview.pyw` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **Нет данных** (no data) and **Ошибка** (fault). A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
+Run `python demo/preview.pyw --language en --screen-language en` with Python 3.9+ and Tk, or double-click the script on Windows with Python installed. Tap the lock in the upper left, set a temporary four-digit demo PIN and open the keypad again to try unlocking. Switching scenes during entry preserves the partial PIN. Try **Нет данных** (no data) and **Ошибка** (fault). A successful unlock lasts until a tap or 60 seconds of inactivity. Close the window to forget the PIN. The simulator has no printer connection or hardware access.
 
-The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Choose **Печать** and select **Показывать «Стоп» во время печати** (simulated STOP) or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold.png). This demo never connects to a printer. Only the daemon can submit a request, with the STOP option enabled and a current printing status.
+The small lock opens the keypad. Its 48 × 48 touch area sits outside every number key. Choose **Printing** and select the simulated STOP option or pass `--with-stop` to preview the other edition. Press and hold the lower-left button until the ring fills. Release early or move outside to cancel. [Preview during PIN entry](demo/stop-hold-en.png). This demo never connects to a printer. Only the daemon can submit a request, with the STOP option enabled and a current printing status.
 
-![Proposed printing view using simulated values](demo/printing.png)
+![Proposed printing view using simulated values](demo/printing-en.png)
 
-[Idle](demo/idle.png) · [Keypad during printing](demo/keypad.png) · [Finished](demo/finished.png)
+[Idle](demo/idle-en.png) · [Keypad during printing](demo/keypad-en.png) · [Finished](demo/finished-en.png)
 
 ### Test action filtering on a PC
 

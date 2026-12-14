@@ -44,6 +44,7 @@ def printer(tmp_path, monkeypatch):
     for folder in (app, modules, etc):
         folder.mkdir(mode=0o700)
     (app / ".managed").touch(mode=0o600)
+    (app / ".managed").write_text(m.package_marker(pkg))
     monkeypatch.setattr(m, "APP", app)
     monkeypatch.setattr(m, "MODULES", modules)
     monkeypatch.setattr(m, "CLI", tmp_path / "cli")
@@ -313,6 +314,9 @@ def change_modules(printer):
 
 
 def test_add_and_remove_modules_and_rollback(printer):
+    # Original installations used an empty marker for their fixed module set.
+    (m.APP / ".managed").write_text("")
+    (m.MODULES / "language.py").unlink()
     old = contents(printer)
     change_modules(printer)
     run(printer)
@@ -353,3 +357,117 @@ def test_manifest_cannot_expand_file_ownership(printer, name):
     with pytest.raises(ValueError, match=m.UNKNOWN):
         run(printer)
     assert not (m.APP / ".pending.json").exists()
+
+
+@pytest.mark.parametrize("marker", ["", "\n".join(m.LEGACY.split()) + "\n"])
+def test_legacy_rollback_leaves_no_unknown_files_for_old_uninstaller(printer, marker):
+    from qidi_child_lock import language
+
+    (m.APP / ".managed").write_text(marker)
+    (m.MODULES / "language.py").unlink()
+    before = config.CONFIG.read_bytes()
+    assert language.current() == "ru"
+    with pytest.raises(ValueError, match="requires an update"):
+        on_q2.execute("language", "standard", printer, screen="en")
+    assert not language.path().exists()
+    run(printer)
+    old_profile = config.PROFILE.read_bytes()
+    on_q2.execute("language", "standard", printer, screen="en")
+    assert stat.S_IMODE(language.path().stat().st_mode) == 0o600
+    assert language.current() == "en"
+    assert config.CONFIG.read_bytes() == before and config.PROFILE.read_bytes() == old_profile
+    run(printer, "rollback")
+    assert not (m.MODULES / "language.py").exists()
+    assert set(config.ROOT.iterdir()) == {config.PROFILE, config.CONFIG}
+    assert config.CONFIG.read_bytes() == before
+    assert config.read(config.PROFILE)["stop_button"]
+    run(printer)
+    assert language.current() == "ru"
+    on_q2.execute("language", "stop", printer, screen="en")
+    assert language.current() == "en" and config.CONFIG.read_bytes() == before
+
+
+def test_rollback_between_language_aware_versions_preserves_latest_choice(printer):
+    from qidi_child_lock import language
+
+    run(printer)
+    on_q2.execute("language", "standard", printer, screen="en")
+    run(printer, "rollback")
+    assert language.current() == "en"
+
+
+@pytest.mark.parametrize("crash", [True, False])
+@pytest.mark.parametrize("data", [b'{"language": "en"}\n', b"bad\xff"])
+def test_rollback_restores_preference_on_late_failure(printer, monkeypatch, crash, data):
+    from qidi_child_lock import language
+
+    (m.APP / ".managed").write_text("")
+    (m.MODULES / "language.py").unlink()
+    run(printer)
+    m.atomic_write(language.path(), data, 0o600)
+    original = m.sync_dir
+
+    def interrupt(folder):
+        if folder == config.ROOT and not language.path().exists():
+            monkeypatch.setattr(m, "sync_dir", original)
+            if crash:
+                raise SystemExit()
+            raise OSError("fsync failed")
+        original(folder)
+
+    monkeypatch.setattr(m, "sync_dir", interrupt)
+    with pytest.raises(SystemExit if crash else ValueError):
+        run(printer, "rollback")
+    if crash:
+        assert not language.path().exists()
+        run(printer, "rollback")
+    assert language.path().read_bytes() == data
+    assert (m.MODULES / "language.py").is_file()
+    assert not (m.APP / ".pending.json").exists()
+    assert (m.APP / ".previous.json").is_file()
+
+
+def test_legacy_rollback_refuses_language_symlink_before_writes(printer):
+    from qidi_child_lock import language
+
+    (m.APP / ".managed").write_text("")
+    (m.MODULES / "language.py").unlink()
+    run(printer)
+    language.path().symlink_to(config.CONFIG)
+    before = contents(printer), config.CONFIG.read_bytes()
+    with pytest.raises(ValueError, match=m.UNKNOWN):
+        run(printer, "rollback")
+    assert language.path().is_symlink()
+    assert (contents(printer), config.CONFIG.read_bytes()) == before
+    assert not (m.APP / ".pending.json").exists()
+
+
+@pytest.mark.parametrize(
+    "reason", ["active", "enabled", "pending", "locked", "hot", "link", "unknown"]
+)
+def test_language_refuses_unsafe_write(printer, reason):
+    from contextlib import nullcontext
+
+    from qidi_child_lock import language
+
+    run(printer)
+    before = config.CONFIG.read_bytes(), config.PROFILE.read_bytes()
+    subprocess.run.reset_mock()
+    if reason == "active":
+        subprocess.check_output.side_effect = ["install ok installed", "active"]
+    if reason == "enabled":
+        subprocess.check_output.side_effect = ["install ok installed", "inactive", "enabled"]
+    if reason == "pending":
+        (m.APP / ".pending.json").touch()
+    if reason == "hot":
+        on_q2.check_idle.side_effect = ValueError()
+    if reason == "link":
+        language.path().symlink_to(config.CONFIG)
+    with m.panel_lock() if reason == "locked" else nullcontext():
+        with pytest.raises(ValueError):
+            on_q2.execute(
+                "language", "standard", printer, screen="fr" if reason == "unknown" else "en"
+            )
+    assert not language.path().exists() or language.path().is_symlink()
+    assert (config.CONFIG.read_bytes(), config.PROFILE.read_bytes()) == before
+    subprocess.run.assert_not_called()

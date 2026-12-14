@@ -1,8 +1,22 @@
-"""Installer text. The printer preview uses the actual Russian panel artwork."""
+"""Installer text. The Q2 screen has its own language selector."""
 
 TEXT = {
     "title": ("Установка", "Setup"),
     "preview": ("Предпросмотр", "Preview"),
+    "screen_language": ("Язык экрана Q2", "Q2 screen language"),
+    "language": ("Сменить язык на Q2", "Set language on Q2"),
+    "language_question": (
+        "Изменить только язык экрана Q2? Служба должна быть остановлена, а автозапуск выключен. PIN и тайм-аут сохранятся.",
+        "Change only the Q2 screen language? Stop the service and disable startup first. The PIN and delay will stay the same.",
+    ),
+    "language_ok": (
+        "Язык сохранён. Изменение вступит в силу при следующем запуске локера.",
+        "Language saved. The change takes effect the next time Child Lock starts.",
+    ),
+    "language_update": (
+        "Сначала обновите локер до версии с выбором языка.",
+        "Update Child Lock to a version with screen language support first.",
+    ),
     "offline": ("Без подключения", "Offline preview"),
     "printing": ("Печать", "Printing"),
     "keypad": ("Ввод PIN", "Keypad"),
@@ -59,8 +73,8 @@ TEXT = {
         "Cannot open the backup. Check the file and passphrase.",
     ),
     "copy_loaded": (
-        "Тайм-аут и вариант экрана загружены только в форму. При новой установке задайте PIN. Автоблокировка не включится автоматически.",
-        "Delay and screen variant loaded into the form only. Set a PIN for a fresh installation. Auto-lock will remain off.",
+        "Тайм-аут, язык и вариант экрана загружены только в форму. При новой установке задайте PIN. Автоблокировка не включится автоматически.",
+        "Delay, language and screen variant loaded into the form only. Set a PIN for a fresh install. Auto-lock will remain off.",
     ),
     "need_pin": (
         "Для переустановки по копии задайте новый PIN.",
@@ -201,8 +215,8 @@ TEXT = {
         "Update Child Lock? Current files will replace the previous backup. Keep the PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
     ),
     "rollback_question": (
-        "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
-        "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. An interrupted operation restores its original state first. The service stays disabled.",
+        "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
+        "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. Restoring a Russian-only version clears the language preference. An interrupted operation restores its original state first. The service stays disabled.",
     ),
     "pin_yes": ("PIN будет задан", "Set new PIN"),
     "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),

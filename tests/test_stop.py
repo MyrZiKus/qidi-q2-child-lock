@@ -76,8 +76,16 @@ def test_contact_during_first_paint_cannot_stop_job(printing, clock, cut):
 
 
 @pytest.mark.parametrize("case", ["locked", "pin", "checking", "draining"])
-def test_only_full_hold_sends_once(armed, clock, case):
-    m = armed
+@pytest.mark.parametrize("language", ["ru", "en"])
+def test_only_full_hold_sends_once(printing, clock, case, language):
+    m = printing
+    m.language = language
+    m.guard = safety.LocalLease(clock)
+    m.stop = stop.StopButton(Mock(return_value=False), clock)
+    assert m.lock()
+    m.overlay.show.assert_called_once_with(
+        ui.render(job=PRINTING, keypad=False, stop=ui.StopState.READY, language=language)
+    )
     started, release = threading.Event(), threading.Event()
 
     def send():

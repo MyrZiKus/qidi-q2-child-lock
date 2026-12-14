@@ -8,7 +8,7 @@ from pathlib import Path
 import diagnostics
 import maintenance as m
 
-from qidi_child_lock import config, touch
+from qidi_child_lock import config, language, touch
 
 SYS = Path("/sys/class")
 INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError)
@@ -55,6 +55,7 @@ def files(root, report):
         if not any(path.exists() or path.is_symlink() for path in paths):
             report.update(
                 files="absent",
+                language="absent",
                 profile="absent",
                 settings="absent",
                 backup="absent",
@@ -63,6 +64,9 @@ def files(root, report):
             return
         layout = m.layout(root)
         current = m.installed(layout)
+        report["language"] = (
+            language.preference() if m.PREFIX + "language.py" in current else "legacy_ru"
+        )
         report["files"] = (
             "same"
             if layout.keys() == m.program_paths(root).keys()

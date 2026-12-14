@@ -10,6 +10,7 @@ PREFIX = "Q2-REPORT "
 FIELDS = {
     "firmware": ("Прошивка Q2", "Q2 firmware"),
     "expected": ("Версия в профиле", "Profile firmware"),
+    "language": ("Язык экрана Q2", "Q2 screen language"),
     "profile": ("Профиль", "Profile"),
     "files": ("Файлы локера", "Program files"),
     "settings": ("Настройки", "Settings"),
@@ -28,6 +29,10 @@ FIELDS = {
 }
 VALUES = {
     "unknown": ("неизвестно", "unknown"),
+    "ru": ("русский", "Russian"),
+    "en": ("английский", "English"),
+    "legacy_ru": ("русский (старая версия)", "Russian (legacy version)"),
+    "fallback": ("неизвестный язык, выбран русский", "invalid setting, using Russian"),
     "absent": ("нет", "absent"),
     "partial": ("неполная установка", "incomplete installation"),
     "unsafe": ("проверка не пройдена", "check failed"),
@@ -50,6 +55,7 @@ VALUES = {
 UNITS = ("active", "inactive", "failed", "absent")
 OPTIONS = {
     "files": ("absent", "partial", "unsafe", "same", "other"),
+    "language": ("absent", "ru", "en", "legacy_ru", "fallback"),
     "profile": ("absent", "unsafe", "mismatch", "unverified", "qualifying", "matched"),
     "startup": ("absent", "enabled", "disabled"),
     "arch": ("aarch64", "unsupported"),
@@ -65,6 +71,10 @@ VERSIONS = {
     "python": r"3\.[0-9]{1,2}\.[0-9]{1,3}",
 }
 GUIDANCE = {
+    "language": (
+        "Настройка языка повреждена. Экран на русском. Выберите язык заново в установщике.",
+        "Invalid language setting. The screen uses Russian. Set the screen language again in setup.",
+    ),
     "qualifying": (
         "Завершите аппаратные проверки перед включением локера.",
         "Complete the hardware checks before enabling Child Lock.",
@@ -163,6 +173,8 @@ def guidance(report):
         return "absent"
     if report["profile"] == "qualifying":
         return "qualifying"
+    if report["language"] == "fallback":
+        return "language"
     if any(v == "unknown" for k, v in report.items() if k != "expected"):
         return "unknown"
     return "info"
