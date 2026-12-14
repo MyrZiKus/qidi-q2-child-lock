@@ -101,7 +101,7 @@ def test_preview_scene_switch_and_pin(preview):
         pixels = model.frame()
         assert len(pixels) == ui.W * ui.H * 4
         images.add(demo["png"](pixels))
-    assert len(images) == 8
+    assert len(images) == len(demo["SCENES"])
     model.press("PIN")
     for key in "0891":
         model.press(key)
@@ -166,12 +166,17 @@ def test_panel_extremes(preview, keypad, stop):
 
 
 def test_stop_progress_and_feedback():
+    job = ui.JobView("PRINTING", 53, 215, 60, 30)
     rings = {ui.bitmap(f"ring{step}") for step in range(ui.STOP_STEPS + 1)}
     assert len(rings) == ui.STOP_STEPS + 1
     for keypad in (False, True):
-        assert len({ui.render(keypad=keypad, stop=state) for state in ui.StopState}) == len(
-            ui.StopState
-        )
+        assert len(
+            {ui.render(job=job, keypad=keypad, stop=state) for state in ui.StopState}
+        ) == len(ui.StopState)
+        for other in (None, *ui.Notice, ui.JobView("IDLE", 0, 25, 25, 25)):
+            assert ui.render(job=other, keypad=keypad, stop=ui.StopState.READY) == ui.render(
+                job=other, keypad=keypad
+            )
 
 
 @pytest.mark.parametrize(

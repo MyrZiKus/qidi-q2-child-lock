@@ -1,5 +1,7 @@
 """Exercise the daemon manager with simulated hardware only."""
 
+import http.client
+import json
 import threading
 from unittest.mock import Mock
 
@@ -41,7 +43,8 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     assert m.state == "open"
     clock.return_value += 0.26
     m.step()
-    assert m.state == "locked" and m.view is ui.Notice.UNAVAILABLE
+    assert m.state == "locked"
+    assert m.view is (ui.Notice.STARTING if with_reader else ui.Notice.UNAVAILABLE)
     assert m.lock_on_start is False
     m.unlock()
     clock.return_value += 0.26
@@ -53,6 +56,74 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     clock.return_value += 1
     m.step()
     assert m.state == "locked"
+
+
+def test_boot_wait_is_bounded_even_if_reader_stalls(continuous, clock, sample):
+    m = continuous
+    m.feed.fetch = Mock(side_effect=ConnectionRefusedError)
+    m.feed.poll()
+    m.step()
+    assert m.view is ui.Notice.STARTING
+    for _ in range(4):
+        clock.return_value += 0.25
+        m.step()
+    assert m.overlay.paint.called
+    m.key("PIN")
+    m.key("1")
+    m.feed.fetch = lambda **_: sample
+    sample["eventtime"] = clock()
+    sample["status"]["webhooks"]["state"] = "startup"
+    m.feed.poll()
+    m.step()
+    assert m.view is ui.Notice.STARTING and m.pin == "1"
+    clock.return_value = m.feed.startup_until
+    assert m.feed.current() is ui.Notice.UNAVAILABLE
+    sample["eventtime"] = clock()
+    sample["status"]["webhooks"]["state"] = "ready"
+    m.feed.poll()
+    assert m.feed.current().state == "IDLE"
+    m.feed.fetch = Mock(side_effect=TimeoutError)
+    m.feed.poll()
+    assert m.feed.current() is ui.Notice.UNAVAILABLE
+
+
+def test_startup_never_masks_a_known_fault_or_later_loss(continuous, sample):
+    sample["status"]["webhooks"]["state"] = "shutdown"
+    feed = continuous.feed
+    feed.poll()
+    assert feed.current() is ui.Notice.FAULT
+    feed.fetch = Mock(side_effect=ConnectionError)
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+
+
+@pytest.mark.parametrize("code", [500, 502, "truncated", "json"])
+def test_transient_boot_response_keeps_original_deadline(clock, monkeypatch, code):
+    factory = Mock()
+    monkeypatch.setattr(safety, "HTTPConnection", factory)
+    reply = factory.return_value.getresponse.return_value
+    reply.status = code if isinstance(code, int) else 200
+    reply.read.return_value = b'{"result":'
+    if code == "truncated":
+        reply.read.side_effect = http.client.IncompleteRead(b"part")
+    feed = status.Feed(clock=clock)
+    deadline = feed.startup_until
+    for now in (clock(), deadline - 0.1):
+        clock.return_value = now
+        feed.poll()
+        assert feed.current() is ui.Notice.STARTING
+    clock.return_value = deadline
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    reply.status = 200
+    reply.read.side_effect = None
+    reply.read.return_value = json.dumps(
+        {"result": {"eventtime": clock(), "status": {"webhooks": {"state": "shutdown"}}}}
+    ).encode()
+    feed.poll()
+    assert feed.current() is ui.Notice.FAULT
+    reply.status = 502
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
 
 
 @pytest.mark.parametrize("state", ["standby", "printing", "complete", None])
@@ -224,7 +295,52 @@ def test_bad_progress_cannot_affect_capture(continuous, sample, bad):
     s["virtual_sdcard"]["progress"] = bad
     continuous.feed.poll()
     assert continuous.lock()
-    assert continuous.view is ui.Notice.UNAVAILABLE
+    assert ui.is_printing(continuous.view)
+    assert continuous.view.percent is None and continuous.view.remaining is None
+    assert continuous.view.nozzle == 25
+
+
+def test_visible_drain_tracks_temperatures_faults_and_staleness(continuous, sample, clock):
+    m = continuous
+    m.feed.poll()
+    assert m.lock()
+    m.unlock()
+    m.touch.clear.return_value = False
+    for state, expected in [
+        ("ready", ui.JobView("COOLING", 0, 80, 25, 25)),
+        ("shutdown", ui.Notice.FAULT),
+    ]:
+        clock.return_value += 0.25
+        sample["eventtime"] = clock()
+        sample["status"]["extruder"]["temperature"] = 80
+        sample["status"]["webhooks"]["state"] = state
+        m.feed.poll()
+        m.step()
+        assert m.view == expected
+        assert m.overlay.paint.call_args.args[0] == ui.render(draining=True, job=expected)
+    for _ in range(16):
+        clock.return_value += 0.25
+        m.step()
+    assert m.view is ui.Notice.UNAVAILABLE
+    assert m.state == "draining"
+    m.touch.release.assert_not_called()
+
+
+def test_drain_stops_painting_after_overlay_removal(continuous, sample, clock):
+    m = continuous
+    assert m.lock()
+    m.unlock()
+    m.touch.pending.side_effect = [False, True, False]
+    clock.return_value += 0.26
+    m.step()
+    assert m.state == "draining" and not m.visible
+    m.overlay.paint.reset_mock()
+    sample["eventtime"] = clock()
+    m.feed.poll()
+    clock.return_value += 0.26
+    m.step()
+    m.overlay.paint.assert_not_called()
+    assert m.state == "open"
 
 
 def test_machine_fault_stays_visible_during_pin(continuous, sample):

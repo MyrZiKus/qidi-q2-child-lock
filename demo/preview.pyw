@@ -10,18 +10,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from qidi_child_lock import config, ui  # noqa: E402
 
 SCENES = {
+    "Starting": ui.Notice.STARTING,
     "Idle": ui.JobView("IDLE", 0, 34, 28, 27),
-    "Heating": ui.JobView("HEATING", 0, 192, 60, 31),
-    "Printing": ui.JobView("PRINTING", 62, 245, 75, 37),
-    "Paused": ui.JobView("PAUSED", 62, 210, 75, 37),
+    "Heating": ui.JobView("HEATING", 0, 192, 60, 31, targets=(245, 75, 40)),
+    "Printing": ui.JobView(
+        "PRINTING",
+        62,
+        244,
+        75,
+        37,
+        targets=(245, 75, 40),
+        filename="Подставка для колонки.gcode",
+        layer=186,
+        layers=300,
+        remaining=154,
+        finish="21:45",
+    ),
+    "Paused": ui.JobView(
+        "PAUSED",
+        62,
+        210,
+        75,
+        37,
+        targets=(210, 75, 40),
+        filename="Подставка для колонки.gcode",
+        layer=186,
+        layers=300,
+        remaining=154,
+        message="Закончился филамент",
+    ),
     "Cooling": ui.JobView("COOLING", 100, 92, 53, 33),
     "Finished": ui.JobView("FINISHED", 100, 32, 29, 26),
     "No data": ui.Notice.UNAVAILABLE,
-    "Fault": ui.Notice.FAULT,
+    "Fault": ui.Fault("Потеряна связь с контроллером"),
 }
 
 
 SCENE_NAMES = {
+    "Starting": "Запуск",
     "Idle": "Простой",
     "Heating": "Нагрев",
     "Printing": "Печать",
@@ -58,6 +84,7 @@ class Demo:
         self.clock = clock
         self.cfg = None
         self.scene = "Printing"
+        self.phase = 0
         self.unlocked = False
         self.relock_at = None
         self.stop = ui.StopState.READY if with_stop else None
@@ -72,7 +99,7 @@ class Demo:
 
     def down(self, point):
         self.hold.cancel()
-        if self.stop and ui.contains(ui.STOP, point):
+        if self.stop and ui.is_printing(SCENES[self.scene]) and ui.contains(ui.STOP, point):
             self.hold.begin(point, self.clock())
             return None
         return point
@@ -81,6 +108,14 @@ class Demo:
         self.until = None
         self.pin = ""
         self.wrong = False
+
+    def animate_startup(self):
+        if self.scene == "Starting" and self.until is None and not self.unlocked:
+            phase = int(self.clock() * 2) % 3
+            if phase != self.phase:
+                self.phase = phase
+                return True
+        return False
 
     def expire(self):
         previous = self.hold.progress
@@ -141,6 +176,7 @@ class Demo:
             unlocked=self.unlocked,
             stop=self.stop,
             hold=self.hold.progress,
+            phase=self.phase,
         )
 
 
@@ -342,6 +378,8 @@ def run():
         if model.expire():
             start = None
             draw()
+        elif model.animate_startup():
+            draw()
         window.after(50, tick)
 
     def toggle():
@@ -354,7 +392,7 @@ def run():
     variant = tk.BooleanVar(value=model.stop is not None)
     tk.Checkbutton(
         window,
-        text="Показать кнопку «Стоп»",
+        text="Показывать «Стоп» во время печати",
         variable=variant,
         command=toggle,
         bg="#10151e",

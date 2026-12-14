@@ -2,11 +2,22 @@
 
 2026-12-12 · [Issue #2](https://github.com/MyrZiKus/qidi-q2-child-lock/issues/2) · [PR #1](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/1)
 
-**Decision — no qualified Q2 deployment.** Cold idle remains the default. The separate offline regression trial requires a fully qualified continuous profile. Continuous operation has been tested on simulated devices. The observed Q2 lacks a verified independent stop and verified emergency routing. One-second queries prevented synchronous renewal on the original trials. One Q2 has demonstrated visible output and passive PIN entry. No exclusive capture was performed on that Q2.
+**No qualified Q2 deployment.** Cold idle remains the default. The observed Q2 lacks verified stock emergency routing under exclusive capture. No test here establishes safe continuous operation during an actual print.
+
+## Evidence by version
+
+| Record date | Version and environment | Observations and limits |
+|---|---|---|
+| 2026-12-12 to 2026-12-13 | Initial Q2 checks, firmware 01.01.02.01 | Early observations included passive PIN input, visible output and telemetry intervals near one second. Those checks did not exercise exclusive capture. |
+| 2026-12-13 | 0.2.0a7, physical Q2, [recorded in 9aeb463](https://github.com/MyrZiKus/qidi-q2-child-lock/commit/9aeb463) | The README reports supervised cold-idle capture, PIN release and overlay STOP, plus continuous service startup on a stationary printer. The record does not establish the exact installed revision or active-print behavior. |
+| 2026-12-14 | 0.2.0a8, WSL Linux, Python 3.12, simulated input, display and HTTP | Regression tests cover the PIN and STOP overlap, changes to auto-lock settings, live telemetry and feedback during draining, cancellation outside printing and fresh presses on resume. No printer connection, deployment or real STOP request. |
+| 2026-12-14 | 0.3.0, desktop replay and offline tests | Rendered 121 previously recorded samples in four layouts. Tested missing and delayed metadata, repeat jobs, pause, midnight rollover and malformed fields with synthetic inputs. No physical panel or live print validation of this build. |
+
+The printing-only STOP in 0.2.0a8 cannot be qualified by earlier cold-idle tests. During a pause or loss of telemetry the guard may still suppress stock input with no overlay STOP. The sections below preserve the scope of earlier checks.
 
 ## Product requirement revised 2026-12-13
 
-The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Version 0.2.0a4 removes the hardware-specific field. All capture modes check `emergency_route_verified`. An earlier profile with obsolete fields is rejected before the input owner starts.
+The stock Q2 must support the lock without an extra physical emergency button. Check that the existing emergency controls remain immediately accessible without PIN entry. The current exclusive input driver cannot demonstrate this. Version 0.2.0a4 removed the hardware-specific field and checked `emergency_route_verified` in all capture modes. Version 0.2.0a7 introduced the [experimental continuous opt-in](ARCHITECTURE.md#optional-software-stop). An earlier profile with obsolete fields is rejected before the input owner starts.
 
 ## Cooperative panel trial · 2026-12-13
 
@@ -85,7 +96,7 @@ The optional overlay STOP uses a two-second hold. Offline tests cover silent con
 
 ## Portable alpha and optional STOP
 
-Offline checks cover first contact, held input, entry from outside the target, multiple contacts, PIN verification, release, calibration, denied or absent acknowledgement and a blocked worker. HTTP tests use fakes. The desktop preview never transmits commands. Installation tests use temporary Linux paths and mock system services. No live STOP request, printer installation of this alpha or physical macOS run has been performed. Existing installations remain unchanged.
+Offline checks cover first contact, held input, entry from outside the target, multiple contacts, PIN verification, release, calibration, denied or absent acknowledgement and a blocked worker. HTTP tests use fakes. The desktop preview never transmits commands. Installation tests use temporary Linux paths and mock system services. This offline test run involved no live STOP request, installation on a printer or physical macOS run. See the separate physical Q2 observations above.
 
 ## Trial timing revision, 2026-12-13
 

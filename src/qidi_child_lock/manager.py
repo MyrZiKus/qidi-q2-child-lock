@@ -34,9 +34,13 @@ class Manager:
         self.feed = feed
         self.stop = stop
         self.stop_state = None
+        self.feedback = None
+        self.stop_wait_clear = False
+        self.stop_queue_drained = False
         self.hold = ui.StopHold()
         self.lock_on_start = isinstance(guard, LocalLease) and cfg["auto"]
         self.view = None
+        self.phase = 0
         self.activity = clock()
         self.pin = ""
         self.checking = None
@@ -57,6 +61,11 @@ class Manager:
             self.visible = False
             self.events.clear()
             self.stop_state = None
+            self.feedback = None
+            if self.stop:
+                self.stop.reset()
+            self.stop_wait_clear = False
+            self.stop_queue_drained = False
             self.hold.cancel()
             self.checking = None
             self.keypad_until = None
@@ -105,7 +114,8 @@ class Manager:
                     self.view = self.feed.current()
                 elif isinstance(self.guard, LocalLease):
                     self.view = ui.Notice.UNAVAILABLE
-                self.stop_state = self.stop.poll() if self.stop and not test else None
+                if self.stop and not test and ui.is_printing(self.view):
+                    self.stop_state = self.stop.poll()
                 frame = ui.render(keypad=test, job=self.view, stop=self.stop_state)
                 self.check_age()
                 self.overlay.show(frame)
@@ -146,7 +156,8 @@ class Manager:
         self.check_age()
 
     def unlock(self):
-        self.hold.cancel()
+        # STOP stays visible and operable until the last contact clears.
+        # A PIN result must not reset a hold already in progress.
         self.checking = None
         self.lock_on_start = False
         self.activity = self.clock()
@@ -154,9 +165,10 @@ class Manager:
         if self.state not in ("open", "draining"):
             self.state = "draining"
             if self.overlay:
-                self.paint(draining=True)
+                self.paint()
 
-    def paint(self, draining=False):
+    def paint(self):
+        draining = self.state == "draining"
         frame = ui.render(
             4 if self.checking else len(self.pin),
             self.wrong,
@@ -165,7 +177,9 @@ class Manager:
             job=self.view,
             checking=self.checking is not None,
             stop=self.stop_state,
+            feedback=self.feedback,
             hold=self.hold.progress,
+            phase=self.phase,
         )
         self.check_age()
         self.overlay.paint(frame)
@@ -212,6 +226,12 @@ class Manager:
 
     def stop_report(self):
         frames = self.touch.frames
+        if self.stop_wait_clear:
+            # Only trust a complete release after the pre-paint backlog.
+            # The next report in this very read may be a fresh press.
+            if self.stop_queue_drained and not frames.live and not frames.button:
+                self.stop_wait_clear = False
+            return
         if frames.invalid or len(frames.live) != 1 or not frames.button:
             self.hold.cancel()
             return
@@ -223,20 +243,64 @@ class Manager:
             self.hold.move(point)
 
     def poll_stop(self, previous):
+        # A press may have begun before the first printing frame was painted.
+        # Keep parsing PIN input, but require a clean boundary for STOP.
+        if self.stop_wait_clear:
+            clear = self.touch.clear()
+            if not self.touch.pending():
+                self.stop_queue_drained = True
+                if clear:
+                    self.stop_wait_clear = False
         # A stationary Goodix contact can be silent. Consume all available
         # reports (including releases) before considering the deadline.
         if self.hold.started is not None and not self.touch.frames.partial:
             if not self.touch.pending():
                 self.check_age()
                 if self.hold.advance(self.clock()):
-                    self.stop.press()
+                    # The input RPC may have crossed the telemetry deadline.
+                    current = self.feed.current()
+                    if not ui.is_printing(current) or current.job_id != self.view.job_id:
+                        self.set_view(current)
+                        return
+                    job_id = current.job_id
+
+                    def same_job():
+                        latest = self.feed.current()
+                        return (
+                            latest if ui.is_printing(latest) and latest.job_id == job_id else None
+                        )
+
+                    self.stop.press(same_job)
                     self.checking = self.keypad_until = None
                     self.pin, self.wrong = "", False
                     self.events.clear()
         state = self.stop.poll()
         if state != self.stop_state or previous != self.hold.progress:
             self.stop_state = state
-            self.paint(draining=self.state == "draining")
+            self.paint()
+
+    def read_feedback(self):
+        state = self.stop.poll() if self.stop and not self.testing else None
+        return state if state and state.value else None
+
+    def set_view(self, current):
+        if not ui.is_printing(current):
+            self.hold.cancel()
+            self.stop_state = None
+            self.feedback = self.read_feedback()
+        elif (
+            self.stop
+            and not self.testing
+            and (self.stop_state is None or self.view.job_id != current.job_id)
+        ):
+            self.hold.cancel()
+            self.stop.reset()
+            self.feedback = None
+            self.stop_state = self.stop.poll()
+            self.stop_wait_clear = True
+            self.stop_queue_drained = False
+        self.view = current
+        self.paint()
 
     def _step(self):
         now = self.clock()
@@ -274,19 +338,26 @@ class Manager:
                 self.stop_report()
             if tap and self.state == "locked":
                 self.events.append(tap)
-        if self.state == "locked" and self.feed is not None:
+        if self.visible and self.state in ("locked", "draining") and self.feed is not None:
             current = self.feed.current()
             if current != self.view:
-                if (
-                    isinstance(current, ui.JobView)
-                    and current.state in ("FINISHED", "COOLING", "IDLE", "STANDBY")
-                    and getattr(self.view, "state", None) != current.state
-                ):
-                    self.hold.cancel()
-                self.view = current
-                self.paint()
+                self.set_view(current)
+            elif (
+                current is ui.Notice.STARTING
+                and self.state == "locked"
+                and self.keypad_until is None
+            ):
+                phase = int(now * 2) % 3
+                if phase != self.phase:
+                    self.phase = phase
+                    self.paint()
         if self.stop_state is not None and self.visible:
             self.poll_stop(previous)
+        elif self.feedback is not None and self.visible:
+            feedback = self.read_feedback()
+            if feedback != self.feedback:
+                self.feedback = feedback
+                self.paint()
         if self.checking is not None:
             self.poll_pin()
         if self.checking is not None:

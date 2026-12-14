@@ -90,9 +90,11 @@ def serve(manager, profile, stopping):
                 heartbeat = now + 0.4
                 revalidate(profile, "daemon")
                 cfg = config.validate(config.read(config.CONFIG))
-                if cfg != manager.cfg:
+                # Auto-lock settings affect future acquisitions only. Retire
+                # the current PIN session if its verifier was replaced.
+                if any(cfg[key] != manager.cfg[key] for key in ("salt", "digest")):
                     manager.unlock()
-                    manager.cfg = cfg
+                manager.cfg = cfg
             manager.step()
             try:
                 client, _ = server.accept()

@@ -6,6 +6,7 @@ import zlib
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
+from typing import Optional
 
 from . import art
 
@@ -30,8 +31,14 @@ class StopState(Enum):
 
 
 class Notice(Enum):
+    STARTING = "STARTING"
     UNAVAILABLE = "NO DATA"
     FAULT = "FAULT"
+
+
+@dataclass(frozen=True)
+class Fault:
+    message: str
 
 
 @dataclass(frozen=True)
@@ -39,10 +46,18 @@ class JobView:
     """Display-only values. Deliberately separate from safety authorization."""
 
     state: str
-    percent: int
+    percent: Optional[int]
     nozzle: int
     bed: int
     chamber: int
+    targets: tuple = (0, 0, 0)
+    filename: str = ""
+    layer: Optional[int] = None
+    layers: Optional[int] = None
+    remaining: Optional[int] = None  # Whole minutes, rounded up
+    finish: str = ""
+    message: str = ""
+    job_id: int = 0
 
     def __post_init__(self):
         if self.state not in (
@@ -56,10 +71,18 @@ class JobView:
             "BUSY",
         ):
             raise ValueError("Invalid job state")
-        if type(self.percent) is not int or not 0 <= self.percent <= 100:
+        unknown = self.percent is None and self.state in ("PRINTING", "PAUSED")
+        if not unknown and (type(self.percent) is not int or not 0 <= self.percent <= 100):
             raise ValueError("Invalid progress")
-        if not all(type(v) is int and 0 <= v <= 999 for v in (self.nozzle, self.bed, self.chamber)):
+        if len(self.targets) != 3 or not all(
+            type(v) is int and 0 <= v <= 999
+            for v in (self.nozzle, self.bed, self.chamber, *self.targets)
+        ):
             raise ValueError("Invalid temperature")
+
+
+def is_printing(job):
+    return isinstance(job, JobView) and job.state == "PRINTING"
 
 
 def edit_pin(pin, key):
@@ -135,6 +158,18 @@ PALETTE = zlib.decompress(base64.b64decode(art.PALETTE))
 PROGRESS = {"PRINTING", "PAUSED", "FINISHED"}
 
 
+def duration(minutes):
+    if minutes is None:
+        return "—"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} ч {minutes:02} мин" if hours else f"{minutes} мин"
+
+
+def temperature(job, i, value):
+    target = job.targets[i]
+    return f"{value} / {target}°C" if target else f"{value}°C"
+
+
 @lru_cache(maxsize=96)
 def bitmap(name):
     """Expand just the requested tiles to the display's little-endian XR24 layout."""
@@ -170,7 +205,61 @@ class Frame:
             offset = (row * W + x) * 4
             self.pixels[offset : offset + len(line)] = line
 
+    def text(self, value, x, cy, width, face="detail", align="left"):
+        names = []
+        used = 0
+        for c in value:
+            name = face + str(ord(c))
+            if name not in art.TILES:
+                name = face + str(ord("?" if face == "detail" else "—"))
+            w = art.TILES[name][0]
+            if used + w > width:
+                ellipsis = face + str(ord("…" if face == "detail" else "—"))
+                while names and used + art.TILES[ellipsis][0] > width:
+                    used -= art.TILES[names.pop()][0]
+                names.append(ellipsis)
+                used += art.TILES[ellipsis][0]
+                break
+            names.append(name)
+            used += w
+        if align == "center":
+            x += (width - used) // 2
+        elif align == "right":
+            x += width - used
+        for name in names:
+            self.tile(name, x, cy)
+            x += art.TILES[name][0]
+
+    def temperatures(self, job, cy):
+        for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
+            x = 26 + 146 * i
+            self.tile("card" + str(i), x, cy)
+            self.text(temperature(job, i, value), x + 4, cy + 11, 128, "heat", "center")
+
+    def printing(self, job, stop):
+        self.tile("title-" + job.state, 20, 39)
+        self.text(job.filename or "—", 76, 54, 272)
+        self.number(job.percent, "large", 453, 39)
+        self.progress(job, 26, 72, 428, 5)
+        layer = f"{job.layer or '—'} / {job.layers or '—'}"
+        for x, name, value in (
+            (26, "left", duration(job.remaining)),
+            (178, "end", job.finish or "—"),
+            (330, "layer", layer),
+        ):
+            self.tile("metric-" + name, x, 93)
+            self.text(value, x, 115, 137, "left" if name == "left" else "metric")
+        self.temperatures(job, 162)
+        if not stop:
+            if job.message:
+                self.text(job.message, 26, 225, 428, align="center")
+            else:
+                self.tile("hint", 240, 225, center=True)
+
     def number(self, value, face, right, cy, center=False):
+        if value is None:
+            self.text("—", right - 40, cy, 40, "small" if face == "tiny" else "metric", "right")
+            return
         names = [face + c for c in str(value)]
         names.append(face + ("°C" if face in ("temp", "mini") else "%"))
         if center:
@@ -181,51 +270,72 @@ class Frame:
 
     def progress(self, job, x, y, w, h):
         self.bar(x, y, w, h, 0x344256)
-        fill = round(w * job.percent / 100)
+        fill = round(w * (job.percent or 0) / 100)
         color = {"PAUSED": 0xFFBA76, "FINISHED": 0x61DFBD}.get(job.state, 0x65B6FF)
         self.bar(x, y, fill, h, color)
 
-    def status(self, job, stop, unlocked):
+    def status(self, job, stop, unlocked, phase):
         if unlocked:
             self.tile("open", 240, 123, center=True)
             return
+        if isinstance(job, JobView) and job.state in ("PRINTING", "PAUSED"):
+            self.printing(job, stop)
+            return
         self.tile("header", 20, 39)
         self.bar(26, 65, 428, 1, 0x293443)
+        if isinstance(job, Fault):
+            self.tile("empty-FAULT", 240, 126, center=True)
+            self.text(job.message, 26, 175, 428, align="center")
+            return
         if not isinstance(job, JobView):
             state = job.name if job else "IDLE"
-            self.tile("empty-" + state, 240, 129 if stop else 155, center=True)
+            self.tile("empty-" + state, 240, 143 if job is Notice.STARTING else 155, center=True)
+            if job is Notice.STARTING:
+                for i in range(3):
+                    self.bar(203 + 26 * i, 183, 22, 4, 0x75BCFF if i == phase else 0x344256)
             return
         y = 90 if stop else 106
         self.tile("status-" + job.state, 26, y)
         if job.state in PROGRESS:
             self.number(job.percent, "large", 453, y)
             self.progress(job, 26, 114 if stop else 139, 428, 6)
-        for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
-            x = 26 + 146 * i
-            cy = 161 if stop else 201
-            self.tile("card" + str(i), x, cy)
-            self.number(value, "temp", x + 68, cy + 11, center=True)
+        self.temperatures(job, 201)
 
-    def keypad(self, job, stop, count, prompt):
+    def keypad(self, job, stop, count, prompt, feedback=None):
         self.tile("short-panel" if stop else "panel", 12, 102 if stop else 136)
+        if feedback and feedback.value:
+            # Keep the compact spacing and use the free area below the prompt.
+            self.tile("pin-" + feedback.name, 104, 221, center=True)
+            stop = StopState.READY
         if isinstance(job, JobView):
-            top = 32 if stop else 42
+            top = 29 if stop else 42
             self.tile("compact-" + job.state, 104, top, center=True)
             if job.state in PROGRESS:
-                self.progress(job, 28, top + 22, 98, 5)
-                self.number(job.percent, "tiny", 182, top + 24)
+                self.progress(job, 28, top + 17, 98, 5)
+                self.number(job.percent, "tiny", 182, top + 19)
             else:
                 self.bar(29, top + 23, 150, 1, 0x344256)
+            if job.state in ("PRINTING", "PAUSED"):
+                self.tile("compact-left", 26, top + 39)
+                self.text(duration(job.remaining), 98, top + 39, 84, "small", "right")
             for i, value in enumerate((job.nozzle, job.bed, job.chamber)):
-                cy = top + (49 + 22 * i if stop else 55 + 28 * i)
-                self.tile("row" + str(i), 26, cy)
-                self.number(value, "mini", 182, cy)
+                cy = top + (59 + 20 * i if stop else 66 + 24 * i)
+                self.tile("sensor-" + str(i), 26, cy)
+                self.text(temperature(job, i, value), 92, cy, 90, "small", "right")
         else:
             self.tile("lock", 104, 58 if stop else 84, center=True)
             self.tile(
-                "compact-" + (job.name if job else "IDLE"), 104, 110 if stop else 136, center=True
+                "compact-" + ("FAULT" if isinstance(job, Fault) else job.name if job else "IDLE"),
+                104,
+                110 if stop else 136,
+                center=True,
             )
-        self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
+        if prompt == "LIFT" and stop and stop.value:
+            # The PIN is cleared. Use its row for STOP feedback, leaving
+            # the lift instruction visible until the last finger is up.
+            self.tile("pin-" + stop.name, 104, 151, center=True)
+        else:
+            self.tile("dots" + str(count), 104, 152 if stop else 192, center=True)
         self.tile("pin-" + prompt, 104, 177 if stop else 226, center=True)
         for key, (x, y, _, h) in KEYS.items():
             self.tile("key" + key, x, y + h // 2)
@@ -249,9 +359,15 @@ def render(
     checking=False,
     unlocked=False,
     stop=None,
+    feedback=None,
     hold=0,
+    phase=0,
 ):
     frame = Frame()
+    if not is_printing(job):
+        stop = None
+    else:
+        feedback = None
     if keypad:
         if draining:
             prompt = "LIFT"
@@ -263,9 +379,11 @@ def render(
             prompt = stop.name
         else:
             prompt = "PIN"
-        frame.keypad(job, stop, count, prompt)
+        frame.keypad(job, stop, count, prompt, feedback)
     else:
-        frame.status(job, stop, unlocked)
+        frame.status(job, stop, unlocked, phase)
+        if feedback and feedback.value:
+            frame.tile("feedback-" + feedback.name, 240, 250, center=True)
     if stop:
         frame.stop_control(stop, hold, keypad or unlocked)
     return bytes(frame.pixels)
