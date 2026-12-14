@@ -5,7 +5,7 @@ import threading
 import time
 from http.client import HTTPConnection
 
-from .ui import StopState
+from .ui import StopState, is_printing
 
 
 def request_stop():
@@ -26,7 +26,7 @@ class StopButton:
         self.state = StopState.READY
         self.deadline = 0
 
-    def press(self):
+    def press(self, current):
         if self.worker and self.worker.is_alive():
             return
         self.deadline = self.clock() + 2.0
@@ -35,7 +35,8 @@ class StopButton:
 
         def submit():
             try:
-                if self.clock() < self.deadline:
+                # Read the latest local snapshot after scheduling, without HTTP.
+                if self.clock() < self.deadline and is_printing(current()):
                     self.ack = self.send() is True and self.clock() < self.deadline
             except Exception:
                 pass  # No response details or request data in logs.
