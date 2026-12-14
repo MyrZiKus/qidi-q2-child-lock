@@ -257,8 +257,10 @@ def execute(
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]
         import firmware
 
-        change = firmware.enable_startup if action == "enable_boot" else firmware.disable_startup
-        change(root, check_state, require_inactive)
+        if action == "enable_boot":
+            firmware.enable_startup(root, check_state, require_inactive)
+        else:
+            firmware.disable_startup(root, check_state, require_inactive, recover_failed=True)
         return
     if action in ("update", "rollback"):
         sys.path[:0] = [str(root / "desktop"), str(root / "src")]

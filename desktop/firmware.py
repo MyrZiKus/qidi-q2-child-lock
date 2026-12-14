@@ -26,11 +26,12 @@ def verify_unit(root, *, legacy=False):
         raise ValueError(m.UNKNOWN)
 
 
-def snapshot(root):
+def snapshot(root, *, allow_failed=False):
     report = inspection.collect(root, for_backup=True)
+    states = ("active", "inactive", "failed") if allow_failed else ("active", "inactive")
     if (
         report["files"] not in ("same", "other")
-        or report["guard"] not in ("active", "inactive")
+        or report["guard"] not in states
         or report["startup"] not in ("enabled", "disabled")
         or report["settings"] not in ("valid", "absent")
         or report["profile"] in ("unknown", "unsafe")
@@ -65,11 +66,13 @@ def matches_package(root):
     }
 
 
-def disable_startup(root, check_idle, require_inactive):
-    snapshot(root)
+def disable_startup(root, check_idle, require_inactive, *, recover_failed=False):
+    snapshot(root, allow_failed=recover_failed)
     check_idle()
     try:
         subprocess.run(["systemctl", "disable", "--now", GUARD], check=True, timeout=20)
+        if recover_failed and inspection.service("qidi-child-lock") == ("failed", "disabled"):
+            subprocess.run(["systemctl", "reset-failed", GUARD], check=True, timeout=20)
         require_inactive()
     except (OSError, ValueError, subprocess.SubprocessError):
         raise ValueError("Stop unconfirmed") from None
@@ -88,6 +91,8 @@ def startup_config():
 def update(root, check_idle, require_inactive, startup):
     """Keep the live boot setting unless the Windows confirmation overrides it."""
     state, boot = inspection.service("qidi-child-lock")
+    if state == "failed":
+        raise ValueError("Unexpected service state")
     if state == "absent":
         report = {}
         inspection.files(root, report)

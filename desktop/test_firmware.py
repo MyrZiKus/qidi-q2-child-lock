@@ -430,6 +430,67 @@ def test_stop_without_firmware_reset(ready):
     assert before == (config.CONFIG.read_bytes(), config.PROFILE.read_bytes())
 
 
+@pytest.mark.parametrize("boot", ["enabled", "disabled"])
+def test_failed_guard_requires_explicit_stop_before_update(ready, monkeypatch, boot):
+    import inspection
+
+    original = inspection.service
+
+    def service(name):
+        if name != "qidi-child-lock":
+            return original(name)
+        if not subprocess.run.called:
+            return "failed", boot
+        if subprocess.run.call_args.args[0][1] == "disable":
+            return "failed", "disabled"
+        return "inactive", "disabled"
+
+    monkeypatch.setattr(inspection, "service", service)
+    before = m.installed(m.layout(ready)), config.CONFIG.read_bytes(), config.PROFILE.read_bytes()
+    with pytest.raises(ValueError) as error:
+        on_q2.execute("update", "standard", ready, stream=True, startup=None)
+    assert installer.failure(str(error.value)) == "active"
+    with pytest.raises(ValueError, match=m.UNKNOWN):
+        on_q2.execute("snapshot", "standard", ready, stream=True)
+    subprocess.run.assert_not_called()
+    on_q2.execute("disable_boot", "standard", ready, stream=True)
+    assert subprocess.run.call_args_list == [
+        call(["systemctl", "disable", "--now", "qidi-child-lock.service"], check=True, timeout=20),
+        call(["systemctl", "reset-failed", "qidi-child-lock.service"], check=True, timeout=20),
+    ]
+    assert before == (
+        m.installed(m.layout(ready)),
+        config.CONFIG.read_bytes(),
+        config.PROFILE.read_bytes(),
+    )
+    on_q2.execute("update", "standard", ready, stream=True, startup=None)
+    assert m.load_backup(m.APP / ".previous.json")["files"] == before[0]
+
+
+@pytest.mark.parametrize("case", ["foreign", "pending", "still_failed"])
+def test_failed_guard_stop_requires_trusted_unit_and_final_inactive_state(ready, monkeypatch, case):
+    import inspection
+
+    original = inspection.service
+    monkeypatch.setattr(
+        inspection,
+        "service",
+        lambda name: ("failed", "disabled") if name == "qidi-child-lock" else original(name),
+    )
+    if case == "foreign":
+        m.UNIT.write_text("unrelated unit")
+    elif case == "pending":
+        (m.APP / ".pending.json").touch()
+    else:
+        monkeypatch.setattr(on_q2, "require_inactive", Mock(side_effect=ValueError()))
+    with pytest.raises(
+        ValueError, match="Stop unconfirmed" if case == "still_failed" else m.UNKNOWN
+    ):
+        on_q2.execute("disable_boot", "standard", ready, stream=True)
+    if case != "still_failed":
+        subprocess.run.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "case", ["ok", "missing_pin", "without_profile", "foreign", "pending", "failed"]
 )
