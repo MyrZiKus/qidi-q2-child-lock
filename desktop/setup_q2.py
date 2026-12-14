@@ -11,7 +11,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(sys._MEIPASS).resolve()
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parents[1]
+)
 MODULES = "__init__ art cli config display manager owner panel runtime safety status stop touch ui".split()
 FILES = (
     "scripts/diagnose.sh",
@@ -91,6 +95,7 @@ def main(argv=None):
         description="QIDI Q2 Child Lock / experimental · inactive install"
     )
     parser.add_argument("action", nargs="?", choices=ACTIONS)
+    parser.add_argument("--cli", action="store_true", help="Open the console menu on Windows")
     parser.add_argument("--host", help="Q2 IPv4 address or host name")
     parser.add_argument("--user", default="mks")
     parser.add_argument("--port", default=22, type=int)

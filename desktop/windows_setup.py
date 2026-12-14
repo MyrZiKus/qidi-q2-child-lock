@@ -1,0 +1,386 @@
+"""Bilingual Windows GUI. Opening the window and changing previews are local only."""
+
+import queue
+import sys
+import threading
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+import installer
+from labels import TEXT
+from setup_q2 import ROOT
+
+DARK = "#101824"
+PANEL = "#223245"
+BLUE = "#1263db"
+INK = "#16283e"
+GRAY = "#50657d"
+LIGHT = "#e9f1fb"
+WHITE = "#ffffff"
+
+
+class Wizard:
+    def __init__(self, root):
+        self.root = root
+        root.title(f"QIDI Q2 Child Lock   ·   {installer.VERSION}")
+        root.geometry("1000x622")
+        root.resizable(False, False)
+        root.configure(bg=WHITE)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.lang = 0
+        self.tab = "connect"
+        self.variant = "standard"
+        self.keypad = False
+        self.keys = installer.SessionKeys()
+        self.fields = {
+            key: tk.StringVar(root, value)
+            for key, value in {
+                "host": "",
+                "port": "22",
+                "user": "mks",
+                "password": "",
+                "sudo": "",
+                "pin": "",
+                "repeat": "",
+                "timeout": "",
+            }.items()
+        }
+        self.messages = queue.Queue()
+        self.busy = False
+        self.result = "empty"
+        self.detail = ""
+        self.last = ""
+        self.art = {
+            (variant, keypad): tk.PhotoImage(file=str(ROOT / "demo" / (file + ".png")))
+            for variant, files in [
+                ("standard", ("printing", "keypad")),
+                ("stop", ("stop", "stop-keypad")),
+            ]
+            for keypad, file in enumerate(files)
+        }
+        self.draw()
+
+    def t(self, key):
+        return TEXT[key][self.lang]
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo(self.t("title"), self.t("wait"), parent=self.root)
+        else:
+            self.root.destroy()
+
+    def choose(self, **changes):
+        self.__dict__.update(changes)
+        self.draw()
+
+    def draw(self):
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        left = tk.Frame(self.root, bg=DARK)
+        left.place(x=0, y=0, width=536, height=622)
+
+        def label(parent, text, x, y, w, size=14, color=INK, bold=False):
+            tk.Label(
+                parent,
+                text=text,
+                anchor="w",
+                justify="left",
+                wraplength=w,
+                font=("Segoe UI", -size, "bold" if bold else "normal"),
+                fg=color,
+                bg=parent["bg"],
+                bd=0,
+                padx=0,
+                pady=0,
+            ).place(x=x, y=y, width=w)
+
+        def button(parent, text, x, y, w, func, bg=LIGHT, fg=BLUE, h=38):
+            btn = tk.Button(
+                parent,
+                text=text,
+                command=func,
+                bg=bg,
+                fg=fg,
+                font=("Segoe UI", -14, "bold"),
+                bd=0,
+                relief="flat",
+                cursor="hand2",
+                highlightthickness=0,
+                activebackground="#285baa",
+                activeforeground=WHITE,
+                state="disabled" if self.busy else "normal",
+                disabledforeground="#8395ab",
+            )
+            btn.place(x=x, y=y, width=w, height=h)
+            return btn
+
+        def field(key, x, y, w, secret=False):
+            label(self.root, self.t(key), x, y, w, 14, GRAY, True)
+            frame = tk.Frame(self.root, bg="#bccdde")
+            frame.place(x=x, y=y + 24, width=w, height=39)
+            entry = tk.Entry(
+                frame,
+                textvariable=self.fields[key],
+                show="●" if secret else "",
+                bg="#f8fafc",
+                fg=INK,
+                insertbackground=BLUE,
+                font=("Segoe UI", -16),
+                relief="flat",
+                bd=0,
+                highlightthickness=0,
+                exportselection=False,
+            )
+            tk.Frame(frame, bg="#f8fafc").place(x=1, y=1, width=w - 2, height=37)
+            entry.place(x=9, y=1, width=w - 18, height=37)
+            entry.lift()
+            entry.bind("<FocusIn>", lambda _: frame.configure(bg=BLUE))
+            entry.bind("<FocusOut>", lambda _: frame.configure(bg="#bccdde"))
+            return entry
+
+        mark = tk.Canvas(left, width=42, height=42, bg=DARK, highlightthickness=0)
+        mark.place(x=28, y=25)
+        mark.create_oval(0, 0, 41, 41, fill="#223955", outline="")
+        mark.create_arc(14, 8, 27, 24, start=0, extent=180, outline="#80c7ff", style="arc", width=3)
+        mark.create_rectangle(11, 16, 30, 30, fill="#80c7ff", outline="")
+        mark.create_oval(19, 20, 22, 25, fill=DARK, outline="")
+        label(left, "QIDI Q2  /  Child Lock", 82, 29, 294, 23, WHITE, True)
+        label(left, f"v{installer.VERSION}   ALPHA", 401, 37, 112, 13, "#a9bed5", True)
+        label(left, self.t("preview"), 28, 94, 226, 18, WHITE, True)
+        for i, key in enumerate(("printing", "keypad")):
+            button(
+                left,
+                self.t(key),
+                291 + i * 110,
+                89,
+                107,
+                lambda v=i: self.choose(keypad=v),
+                "#335577" if self.keypad == i else PANEL,
+                WHITE,
+                32,
+            )
+        tk.Frame(left, bg="#35475b").place(x=27, y=135, width=482, height=274)
+        tk.Label(left, image=self.art[self.variant, self.keypad], bd=0, highlightthickness=0).place(
+            x=28, y=136, width=480, height=272
+        )
+        label(left, self.t("variant"), 28, 433, 244, 16, WHITE, True)
+        label(left, "●  " + self.t("offline"), 346, 435, 170, 13, "#8dc8ef")
+        for i, key in enumerate(("standard", "stop")):
+            chosen = self.variant == key
+            button(
+                left,
+                ("✓   " if chosen else "") + self.t(key),
+                28 + i * 244,
+                466,
+                236,
+                lambda v=key: self.choose(variant=v),
+                BLUE if chosen else PANEL,
+                WHITE,
+                42,
+            )
+        label(left, self.t(self.variant + "_note"), 28, 527, 476, 15, "#c8d8ec")
+
+        r = self.root
+        label(r, self.t("title"), 566, 25, 280, 27, INK, True)
+        for i, name in enumerate(("RU", "EN")):
+            button(
+                r,
+                name,
+                879 + i * 46,
+                31,
+                44,
+                lambda v=i: self.choose(lang=v),
+                LIGHT if self.lang == i else WHITE,
+                BLUE if self.lang == i else GRAY,
+                30,
+            )
+        tk.Frame(r, bg="#d4e0ea").place(x=566, y=125, width=404, height=1)
+        for i, key in enumerate(("connect", "options", "report")):
+            button(
+                r,
+                self.t(key),
+                566 + i * 135,
+                85,
+                134,
+                lambda v=key: self.choose(tab=v),
+                WHITE,
+                BLUE if self.tab == key else GRAY,
+                39,
+            )
+            if self.tab == key:
+                tk.Frame(r, bg=BLUE).place(x=566 + i * 135, y=123, width=134, height=3)
+        if self.tab == "connect":
+            field("host", 566, 147, 296).focus_set()
+            field("port", 874, 147, 96)
+            field("user", 566, 224, 150)
+            field("password", 728, 224, 242, True)
+            field("sudo", 566, 301, 404, True)
+            label(r, self.t("credentials"), 566, 378, 404, 14, GRAY)
+            button(r, self.t("diagnose"), 566, 445, 174, lambda: self.start("diagnose"))
+            button(r, self.t("check"), 748, 445, 222, lambda: self.start("check"))
+        elif self.tab == "options":
+            field("pin", 566, 147, 196, True)
+            field("repeat", 774, 147, 196, True)
+            label(r, self.t("pin_note"), 566, 222, 404, 14, GRAY)
+            field("timeout", 566, 298, 404)
+            label(r, self.t("delay_note"), 566, 374, 404, 14, GRAY)
+            button(r, self.t("settings"), 566, 445, 404, lambda: self.start("settings"))
+        else:
+            ok = self.result.endswith("_ok")
+            color = (
+                "#097455"
+                if ok
+                else GRAY
+                if self.result in ("empty", "busy", "cancelled")
+                else "#b4333c"
+            )
+            if self.last:
+                label(r, self.t(self.last), 566, 146, 404, 16, INK, True)
+            label(r, self.t(self.result), 566, 176, 404, 15, color)
+            if self.busy:
+                bar = ttk.Progressbar(r, mode="indeterminate")
+                bar.place(x=566, y=260, width=404, height=5)
+                bar.start()
+            elif self.detail:
+                box = tk.Text(
+                    r,
+                    font=("Consolas", -12),
+                    wrap="char",
+                    fg=INK,
+                    bg="#f2f6fb",
+                    padx=9,
+                    pady=8,
+                    bd=0,
+                    highlightthickness=0,
+                )
+                box.insert("1.0", self.detail)
+                box.configure(state="disabled")
+                scroll = ttk.Scrollbar(r, command=box.yview)
+                box.configure(yscrollcommand=scroll.set)
+                box.place(x=566, y=265, width=388, height=218)
+                scroll.place(x=954, y=265, width=16, height=218)
+        tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
+        note = "reenter" if self.tab == "report" and self.last and not self.busy else "inactive"
+        label(r, self.t(note), 566, 521, 404, 14, GRAY)
+        if self.tab == "report":
+            button(
+                r,
+                self.t("back"),
+                566,
+                554,
+                404,
+                lambda: self.choose(tab="connect"),
+                BLUE,
+                WHITE,
+                43,
+            )
+            return
+        button(
+            r,
+            self.t("remove"),
+            566,
+            554,
+            120,
+            lambda: self.start("remove"),
+            "#fff1f1",
+            "#ae2837",
+            43,
+        )
+        button(r, self.t("install"), 698, 554, 272, lambda: self.start("install"), BLUE, WHITE, 43)
+
+    def start(self, action):
+        if self.busy:
+            return
+        f = {name: field.get() for name, field in self.fields.items()}
+        host, user, port = (f[k].strip() for k in ("host", "user", "port"))
+        try:
+            installer.validate(host, user, port, f["password"], f["sudo"])
+            settings = installer.settings_for(action, f["timeout"].strip(), f["pin"], f["repeat"])
+        except installer.Problem as error:
+            key = str(error)
+            self.choose(
+                tab="options" if key in ("pin_error", "timeout_error", "no_changes") else "connect"
+            )
+            messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
+            return
+        if action != "diagnose":
+            lines = [f"{user}@{host}:{port}", self.t(action + "_question")]
+            if action == "install":
+                lines.extend([self.t(self.variant), self.t(self.variant + "_note")])
+            if settings:
+                lines.append(
+                    f"{self.t('timeout')}    {settings['timeout'] or self.t('unchanged')}   ·   "
+                    + self.t("pin_yes" if settings["digest"] else "pin_no")
+                )
+            lines.append(self.t("supervise"))
+            if not messagebox.askyesno(
+                self.t("confirm"), "\n\n".join(lines), default="no", parent=self.root
+            ):
+                return
+        if settings:
+            self.fields["timeout"].set("")
+            self.fields["pin"].set("")
+            self.fields["repeat"].set("")
+        args = (action, host, user, port, f["password"], f["sudo"], self.variant, settings)
+        self.fields["password"].set("")
+        self.fields["sudo"].set("")
+        self.choose(tab="report", last=action, busy=True, result="busy", detail="")
+        threading.Thread(target=self.worker, args=args, daemon=True).start()
+        self.root.after(70, self.poll)
+
+    def trust(self, name, algorithm, fingerprint):
+        answer = queue.Queue()
+        self.messages.put(("trust", (name, algorithm, fingerprint, answer)))
+        return answer.get()
+
+    def worker(self, action, *args):
+        try:
+            log = installer.run(self.keys, self.trust, action, *args)
+            self.messages.put((action + "_ok", log))
+        except installer.Problem as error:
+            self.messages.put((str(error), ""))
+        except Exception:
+            self.messages.put(("remote", ""))
+
+    def poll(self):
+        try:
+            key, detail = self.messages.get_nowait()
+        except queue.Empty:
+            self.root.after(70, self.poll)
+            return
+        if key == "trust":
+            name, algo, fingerprint, answer = detail
+            answer.put(
+                messagebox.askyesno(
+                    "SSH",
+                    f"{name}  ·  {algo}\n{fingerprint}\n\n" + self.t("trust"),
+                    default="no",
+                    parent=self.root,
+                )
+            )
+            self.root.after(70, self.poll)
+        else:
+            self.choose(result=key, detail=detail, busy=False)
+
+
+def main():
+    root = tk.Tk()
+    if sys.argv[1:] == ["--self-test"]:
+        root.withdraw()
+        import paramiko
+
+        assert paramiko.SSHClient and installer.setup_q2.bundle()
+        assert (ROOT / "desktop/on_q2.py").is_file()
+        wizard = Wizard(root)
+        for language in (0, 1):
+            for tab in ("connect", "options", "report"):
+                wizard.choose(lang=language, tab=tab, variant="stop", keypad=True)
+                root.update_idletasks()
+        root.destroy()
+        return
+    Wizard(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
