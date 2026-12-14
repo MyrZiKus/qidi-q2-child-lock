@@ -453,6 +453,7 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
     )
     if case in ("ok", "without_profile"):
         on_q2.execute("enable_boot", "standard", ready, stream=True)
+        assert on_q2.check_idle.call_args_list == [call(allow_ready=True), call(allow_ready=True)]
         assert "Q2-STARTUP-ENABLED" in capsys.readouterr().out
         assert config.read(config.CONFIG) == dict(cfg, auto=True)
         subprocess.run.assert_called_once_with(
@@ -466,6 +467,21 @@ def test_startup_is_not_an_immediate_activation(ready, case, monkeypatch, capsys
             ["enable", "disable"] if case == "failed" else []
         )
     assert m.private_text(config.PROFILE) == before
+
+
+@pytest.mark.parametrize(
+    "action", ["hardware", "install", "update", "disable_boot", "settings", "rollback"]
+)
+def test_only_standalone_enable_accepts_ready(ready, action):
+    def require_idle(*, allow_ready=False):
+        assert not allow_ready
+        raise ValueError("Ready refused")
+
+    on_q2.check_idle.side_effect = require_idle
+    settings = config.DEFAULT.copy() if action in ("settings", "install") else None
+    with pytest.raises(ValueError, match="Ready refused"):
+        on_q2.execute(action, "stop", ready, settings, stream=True, startup=action == "update")
+    subprocess.run.assert_not_called()
 
 
 def test_boot_condition_requires_verified_profile(ready, monkeypatch):

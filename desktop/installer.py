@@ -294,7 +294,8 @@ def exchange(
     if status < 0 or (status == 0 and not log.rstrip().endswith("Q2-DONE")):
         raise Problem("unconfirmed")
     if status != 0:
-        raise Problem(failure(log))
+        reason = failure(log)
+        raise Problem("cold_boot" if action == "enable_boot" and reason == "cold" else reason)
     if guide:
         return guide.result(log)
     if action == "snapshot":

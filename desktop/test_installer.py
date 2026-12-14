@@ -210,6 +210,21 @@ def test_guide_reports_specific_firmware_error_before_first_step(channel, messag
     assert all("qd-q2-system" in text for text in TEXT[reason])
 
 
+@pytest.mark.parametrize(
+    "action, key", [("enable_boot", "cold_boot"), ("disable_boot", "cold"), ("update", "cold")]
+)
+def test_only_startup_error_mentions_ready(channel, action, key):
+    channel.recv.side_effect = [
+        b"Q2-READY\n",
+        b"Operation failed: Ineligible printer state.\n",
+        b"",
+    ]
+    channel.recv_exit_status.return_value = 1
+    with pytest.raises(installer.Problem, match=f"^{key}$"):
+        installer.exchange(channel, action, "standard", None, "")
+    assert all(("Ready" in message) == (action == "enable_boot") for message in TEXT[key])
+
+
 def test_removal_failure_is_not_preflight():
     assert installer.failure("Command ['/bin/sh', 'scripts/uninstall.sh'] failed") == "remove_error"
     assert installer.failure("Command ['/bin/sh', 'scripts/install.sh'] failed") == "probe"
