@@ -169,7 +169,9 @@ class Confirmation(simpledialog.Dialog):
         tk.Label(
             master,
             text=self.t(
-                "supervise_ready" if self.action in installer.READY_ACTIONS else "supervise"
+                "supervise_ready"
+                if self.action in installer.READY_ACTIONS or self.action == "backup"
+                else "supervise"
             ),
             wraplength=474,
             anchor="w",
@@ -336,6 +338,7 @@ class Wizard:
         self.keys = installer.SessionKeys()
         self.boot_choice = None
         self.report_target = None
+        self.next_step = None
         self.fields = {
             key: tk.StringVar(root, value)
             for key, value in {
@@ -364,6 +367,7 @@ class Wizard:
 
     def reset_target(self, *_):
         self.report_target = None
+        self.next_step = None
         self.boot_choice = None
         for key in ("password", "sudo", "pin", "repeat"):
             self.fields[key].set("")
@@ -603,6 +607,10 @@ class Wizard:
                     title = "detected"
                 label(r, self.t(title), 566, 146, 404, 16, INK, True)
             message = self.t(self.result)
+            if self.next_step == "set_pin" and self.result == "install_ok":
+                message = self.t("missing_pin")
+            elif self.next_step == "set_pin" and self.result == "update_ok":
+                message = self.t("updated_no_pin")
             shortcuts = self.result in ("exists", "backup_ok")
             if isinstance(self.detail, dict):
                 advice = diagnostics.guidance(self.detail)
@@ -627,12 +635,8 @@ class Wizard:
             target = tuple(self.fields[k].get().strip() for k in ("host", "user", "port"))
             shortcuts = shortcuts and target == self.report_target
             current = shortcuts and isinstance(self.detail, dict) and self.detail["files"] == "same"
-            test_from_report = (
-                current
-                and self.detail["pin"] == "configured"
-                and self.detail["guard"] == "inactive"
-                and self.detail["profile"] in ("absent", "unverified", "qualifying", "mismatch")
-            )
+            panel_action = diagnostics.panel_action(self.detail) if current else None
+            test_from_report = panel_action == "hardware"
             if test_from_report:
                 button(
                     r,
@@ -644,45 +648,32 @@ class Wizard:
                     BLUE,
                     WHITE,
                 )
-            hardware = target == self.report_target and self.result in (
-                "install_ok",
-                "update_ok",
-                "startup_ok",
-                "update_boot_ok",
-                "boot_only_ok",
-                "enable_boot_ok",
-                "disable_boot_ok",
-                "settings_ok",
-                "current",
-                "trial_failed",
-                "trial_expired",
-            )
-            if hardware:
+            step = None
+            if target == self.report_target and not self.busy and not shortcuts:
+                step = {
+                    "not_installed": "install",
+                    "boot_pin": "set_pin",
+                    "trial_failed": "hardware",
+                    "trial_expired": "hardware",
+                    "qualified_off_ok": "enable_boot",
+                }.get(self.result, self.next_step)
+            if step:
                 button(
                     r,
-                    self.t("hardware"),
+                    self.t(step),
                     566,
                     457,
                     404,
-                    lambda: self.start("hardware"),
-                    BLUE,
-                    WHITE,
-                )
-            elif self.result == "qualified_off_ok" and target == self.report_target:
-                button(
-                    r,
-                    self.t("enable_boot"),
-                    566,
-                    457,
-                    404,
-                    lambda: self.start("enable_boot"),
+                    (lambda: self.choose(tab="options"))
+                    if step == "set_pin"
+                    else lambda: self.start(step),
                     BLUE,
                     WHITE,
                 )
             if shortcuts:
                 if not current:
                     primary = "update"
-                elif self.detail["pin"] == "unset":
+                elif panel_action == "set_pin":
                     primary = "set_pin"
                 elif (
                     self.detail["pin"] == "configured"
@@ -732,7 +723,7 @@ class Wizard:
                 scroll = ttk.Scrollbar(r, command=box.yview)
                 box.configure(yscrollcommand=scroll.set)
                 top = 245 if isinstance(self.detail, dict) else 265
-                bottom = 445 if shortcuts or hardware or self.result == "qualified_off_ok" else 495
+                bottom = 445 if shortcuts or step else 495
                 if test_from_report:
                     bottom = 401
                 box.place(x=566, y=top, width=388, height=bottom - top)
@@ -942,10 +933,6 @@ class Wizard:
                 self.boot_choice = True if startup else None
             elif action == "update":
                 self.boot_choice = startup
-        if settings:
-            self.fields["timeout"].set("")
-            self.fields["pin"].set("")
-            self.fields["repeat"].set("")
         args = (action, host, user, port, f["password"], f["sudo"], self.variant, settings)
         if action in ("prepare", "backup"):
             backup = self.copy_dialog(True)
@@ -954,7 +941,12 @@ class Wizard:
             args += (backup,)
         self.report_target = host, user, port
         self.choose(
-            tab="report", last="detect" if detect else action, busy=True, result="busy", detail=""
+            tab="report",
+            last="detect" if detect else action,
+            busy=True,
+            result="busy",
+            detail="",
+            next_step=None,
         )
         screen = self.screen if action in ("install", "language") else None
         threading.Thread(
@@ -1002,10 +994,15 @@ class Wizard:
 
     def poll(self):
         try:
-            key, detail = self.messages.get_nowait()
+            message = self.messages.get_nowait()
         except queue.Empty:
             self.root.after(70, self.poll)
             return
+        if isinstance(message, installer.ActionResult):
+            key, detail, self.next_step = message
+        else:
+            key, detail = message
+            self.next_step = None
         if key == "guide":
             step, answer = detail
             host, user, port = self.report_target
@@ -1027,12 +1024,24 @@ class Wizard:
             )
             self.root.after(70, self.poll)
         else:
+            # A cold-state rejection happens before settings are written. Let the
+            # owner retry on this target without retyping the form.
+            if self.last in ("install", "settings") and key != "cold_ready":
+                for field in ("timeout", "pin", "repeat"):
+                    self.fields[field].set("")
             if key in ("auth", "changed", "known_hosts"):
                 self.fields["password"].set("")
                 self.fields["sudo"].set("")
             if key == "sudo_error":
                 self.fields["sudo"].set("")
-            if key in ("disable_boot_ok", "prepare_ok", "remove_ok", "rollback_ok", "install_ok"):
+            if key in (
+                "disable_boot_ok",
+                "boot_off_ok",
+                "prepare_ok",
+                "remove_ok",
+                "rollback_ok",
+                "install_ok",
+            ):
                 self.boot_choice = None
             elif key in ("enable_boot_ok", "startup_ok", "boot_only_ok"):
                 self.boot_choice = True

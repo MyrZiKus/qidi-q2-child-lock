@@ -153,6 +153,27 @@ def parse(log):
     return report
 
 
+def panel_action(report):
+    """Offer only a step that applies to this installation."""
+    if (
+        report["files"] != "same"
+        or report["pending"] != "absent"
+        or report["guard"] != "inactive"
+        or report["startup"] not in ("enabled", "disabled")
+    ):
+        return None
+    if report["pin"] == "unset" and report["startup"] == "disabled":
+        return "set_pin"
+    if report["pin"] == "configured" and report["profile"] in (
+        "absent",
+        "unverified",
+        "qualifying",
+        "mismatch",
+    ):
+        return "hardware"
+    return None
+
+
 def guidance(report):
     if report["pending"] == "unsafe":
         return "damaged"

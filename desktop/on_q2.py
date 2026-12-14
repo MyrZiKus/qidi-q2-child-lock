@@ -12,7 +12,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-READY_ACTIONS = ("check", "install", "update", "hardware", "enable_boot")
+READY_ACTIONS = ("check", "install", "update", "hardware", "enable_boot", "settings", "snapshot")
 
 
 def check_idle(*, allow_ready=False):
@@ -352,6 +352,15 @@ def execute_locked(
             lang=lang,
             startup=startup,
         )
+        if stream and action in ("install", "settings", "update", "enable_boot", "disable_boot"):
+            # Return only the next step, under the same setup lock and SSH session.
+            sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+            import diagnostics
+            import inspection
+
+            step = diagnostics.panel_action(inspection.collect(root))
+            if step:
+                print("Q2-NEXT", step)
     finally:
         os.close(fd)
 

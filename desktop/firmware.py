@@ -88,8 +88,14 @@ def startup_config():
 def update(root, check_idle, require_inactive, startup):
     """Keep the live boot setting unless the Windows confirmation overrides it."""
     state, boot = inspection.service("qidi-child-lock")
+    if state == "absent":
+        report = {}
+        inspection.files(root, report)
+        if report["files"] == "absent":
+            raise ValueError("Child Lock is not installed")
+        raise ValueError(m.UNKNOWN)
     if state not in ("active", "inactive") or boot not in ("enabled", "disabled"):
-        raise ValueError("Unexpected service state")
+        raise ValueError(m.UNKNOWN)
     enable = boot == "enabled" if startup is None else startup
     pending = m.APP / ".pending.json"
     if pending.exists() or pending.is_symlink():
@@ -99,7 +105,14 @@ def update(root, check_idle, require_inactive, startup):
     except OSError:
         raise ValueError(m.UNKNOWN) from None
     if current:
-        if startup is True and boot == "disabled":
+        if startup is False and (state, boot) != ("inactive", "disabled"):
+            disable_startup(root, check_idle, require_inactive)
+            print("Q2-STARTUP-DISABLED")
+            print("Q2-STARTUP-ONLY")
+        elif startup is True and (not startup_config()["auto"] or boot == "disabled"):
+            # Never change auto-lock underneath a live guard.
+            if (state, boot) != ("inactive", "disabled"):
+                disable_startup(root, check_idle, require_inactive)
             enable_startup(root, check_idle, require_inactive)
             print("Q2-STARTUP-ONLY")
         else:
