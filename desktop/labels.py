@@ -28,7 +28,7 @@ TEXT = {
         "The lock blocks stock touchscreen controls. This screen has no stop button.",
     ),
     "stop_note": (
-        "Во время печати удержание «Стоп» 2 секунды отправляет запрос без PIN. На паузе и при потере данных кнопка скрыта.",
+        "Удержание «Стоп» 2 секунды отправляет запрос на остановку печати без PIN. На паузе и при потере данных кнопка скрыта.",
         "During printing, hold STOP for 2 seconds to send a request without a PIN. Pause or lost data hides the button.",
     ),
     "connect": ("Подключение", "Connection"),
@@ -190,17 +190,21 @@ TEXT = {
         "Wait for the operation to finish before closing.",
     ),
     "confirm": ("Подтвердите действие", "Confirm action"),
+    "cancel": ("Отмена", "Cancel"),
+    "apply": ("Применить", "Apply"),
+    "delay": ("Тайм-аут блокировки", "Auto-lock delay"),
+    "seconds": ("{} с", "{} s"),
     "supervise": (
-        "Принтер остыл и находится в простое (Idle)? Убедитесь, что никто не запустит печать удалённо.",
-        "Is the printer cold and Idle? Supervise the printer and prevent remote starts.",
+        "Убедитесь, что принтер остыл и простаивает (Idle). Оставайтесь рядом и исключите удалённый запуск печати.",
+        "Make sure the printer is cold and idle.\nStay nearby and prevent remote starts.",
     ),
     "check_question": (
         "Проверить экран и сенсор без захвата управления?",
         "Probe the display and touch hardware without capturing input?",
     ),
     "install_question": (
-        "Установить выбранный вариант? Служба останется выключенной. Для активации нужны отдельные аппаратные проверки и согласие владельца.",
-        "Install the selected variant? The service will stay disabled. Activation requires separate hardware checks and owner consent.",
+        "Установить Child Lock на Q2?",
+        "Install Child Lock on the Q2?",
     ),
     "settings_question": (
         "Применить настройки к выключенной службе? Новый PIN заменит предыдущий.",
@@ -218,8 +222,12 @@ TEXT = {
         "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
         "Restore the previous program and profile? Keep the current PIN and delay, reset hardware approvals and consume the backup. Restoring a Russian-only version clears the language preference. An interrupted operation restores its original state first. The service stays disabled.",
     ),
-    "pin_yes": ("PIN будет задан", "Set new PIN"),
-    "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),
+    "activation_note": (
+        "Служба останется выключенной. Для включения нужны аппаратные проверки и согласие владельца.",
+        "The service will stay disabled. Activation requires hardware checks and owner consent.",
+    ),
+    "pin_yes": ("Будет задан новый PIN", "Set a new PIN"),
+    "pin_later": ("Задать позже", "Set later"),
     "trust": (
         "Ключ этого принтера неизвестен. Сверьте отпечаток с владельцем или через доверенный канал. Если отпечаток совпадает, доверять ключу до закрытия окна?",
         "New printer key. Verify this fingerprint independently with the owner or a trusted source. If it matches, trust this key until this window closes?",

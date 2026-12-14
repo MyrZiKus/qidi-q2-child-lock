@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 (Experimental)
+
+- Added a Windows icon and setup file properties. The build checks the embedded product, version, original filename and icon. The EXE remains unsigned. See the [Code signing policy](SIGNING.md).
+- Replaced the Windows operation prompt with a Russian or English confirmation dialog. Check the target, screen settings and PIN change before connecting. Cancel is selected initially.
+
 ## 0.6.0 (Experimental)
 
 - Added Russian and English Q2 screens, including startup, print estimates, PIN entry and STOP feedback. Filenames and printer messages retain their original language.

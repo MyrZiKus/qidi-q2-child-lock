@@ -53,9 +53,121 @@ def preview(screen, variant, keypad):
     return tk.PhotoImage(data=f"P6\n{ui.W} {ui.H}\n255\n".encode() + rgb, format="PPM")
 
 
+class Confirmation(simpledialog.Dialog):
+    """Local operation summary. Only the action button can approve a request."""
+
+    def __init__(self, parent, t, action, destination, rows, note):
+        self.t, self.action = t, action
+        self.destination, self.rows, self.note = destination, rows, note
+        super().__init__(parent, t("confirm"))
+
+    def body(self, master):
+        self.configure(bg=WHITE)
+        self.resizable(False, False)
+        master.configure(bg=WHITE, padx=19, pady=14)
+
+        def line(parent, text, size=15, color=INK, bold=False, gap=0):
+            tk.Label(
+                parent,
+                text=text,
+                wraplength=500,
+                anchor="w",
+                justify="left",
+                font=("Segoe UI", -size, "bold" if bold else "normal"),
+                bg=parent["bg"],
+                fg=color,
+                bd=0,
+                padx=0,
+                pady=0,
+            ).pack(fill="x", pady=(gap, 0))
+
+        line(master, self.destination, 15, BLUE, True)
+        line(
+            master,
+            self.t(self.action + "_question"),
+            20 if self.action == "install" else 16,
+            gap=10,
+            bold=True,
+        )
+        if self.action == "install":
+            line(master, self.t("activation_note"), gap=6)
+        if self.rows:
+            panel = tk.Frame(
+                master,
+                bg=WHITE,
+                padx=16,
+                pady=9,
+                highlightthickness=1,
+                highlightbackground="#d4e0ea",
+            )
+            panel.pack(fill="x", pady=(15, 0))
+            panel.columnconfigure(1, weight=1)
+            for i, (key, value) in enumerate(self.rows):
+                for j, text in enumerate((key, value)):
+                    tk.Label(
+                        panel,
+                        text=text,
+                        font=("Segoe UI", -15, "bold" if j else "normal"),
+                        fg=INK if j else GRAY,
+                        bg=panel["bg"],
+                        bd=0,
+                        padx=0,
+                        pady=3,
+                    ).grid(row=i, column=j, sticky="w", padx=(24 if j else 0, 0))
+        if self.note:
+            line(master, self.note, gap=14)
+        tk.Label(
+            master,
+            text=self.t("supervise"),
+            wraplength=474,
+            anchor="w",
+            justify="left",
+            bg="#fff5df",
+            fg="#794400",
+            font=("Segoe UI", -14),
+            padx=13,
+            pady=10,
+            bd=0,
+        ).pack(fill="x", pady=(15, 0))
+
+    def buttonbox(self):
+        bar = tk.Frame(self, bg=WHITE)
+        bar.pack(anchor="e", padx=24, pady=(0, 20))
+        key = "apply" if self.action == "settings" else self.action
+        color = "#ae2837" if self.action == "remove" else BLUE
+        for approve in (False, True):
+            command = self.ok if approve else self.cancel
+            button = tk.Button(
+                bar,
+                text=self.t(key if approve else "cancel"),
+                command=command,
+                font=("Segoe UI", -15, "bold"),
+                padx=19,
+                pady=7,
+                cursor="hand2",
+                fg=WHITE if approve else INK,
+                bg=color if approve else LIGHT,
+                bd=0,
+                relief="flat",
+                highlightthickness=1,
+                highlightcolor=INK,
+                highlightbackground=WHITE,
+            )
+            button.pack(side="left", padx=(10, 0))
+            button.bind("<Return>", command)
+            if not approve:
+                self.initial_focus = button
+        self.bind("<Escape>", self.cancel)
+
+    def apply(self):
+        self.result = True
+
+
 class Wizard:
     def __init__(self, root):
         self.root = root
+        if sys.platform == "win32":
+            root.iconbitmap(default=str(ROOT / "desktop/child-lock.ico"))
         root.title(f"QIDI Q2 Child Lock   ·   {installer.VERSION}")
         root.geometry("1000x622")
         root.resizable(False, False)
@@ -512,20 +624,22 @@ class Wizard:
             messagebox.showwarning(self.t("title"), self.t(key), parent=self.root)
             return
         if action != "diagnose":
-            lines = [f"{user}@{host}:{port}", self.t(action + "_question")]
+            rows = []
+            note = ""
             if action == "install":
-                lines.extend([self.t(self.variant), self.t(self.variant + "_note")])
+                rows.append((self.t("variant"), self.t(self.variant)))
+                note = self.t(self.variant + "_note")
             if action in ("install", "language"):
-                lines.append(f"{self.t('screen_language')}    {SCREEN_NAMES[self.screen]}")
+                rows.append((self.t("screen_language"), SCREEN_NAMES[self.screen]))
             if settings:
-                lines.append(
-                    f"{self.t('timeout')}    {settings['timeout'] or self.t('unchanged')}   ·   "
-                    + self.t("pin_yes" if settings["digest"] else "pin_no")
-                )
-            lines.append(self.t("supervise"))
-            if not messagebox.askyesno(
-                self.t("confirm"), "\n\n".join(lines), default="no", parent=self.root
-            ):
+                delay = settings["timeout"]
+                value = self.t("seconds").format(delay) if delay else self.t("unchanged")
+                rows.append((self.t("delay"), value))
+                pin = "pin_later" if action == "install" else "unchanged"
+                rows.append(("PIN", self.t("pin_yes" if settings["digest"] else pin)))
+            if not Confirmation(
+                self.root, self.t, action, f"{user}@{host}:{port}", rows, note
+            ).result:
                 return
         if settings:
             self.fields["timeout"].set("")

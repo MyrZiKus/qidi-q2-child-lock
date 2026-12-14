@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>QIDI Q2 Child Lock</title>
+  <defs>
+    <linearGradient id="panel" x1="0%" y1="0%" x2="45%" y2="100%">
+      <stop stop-color="#293f59"/>
+      <stop offset="1" stop-color="#101824"/>
+    </linearGradient>
+    <linearGradient id="case" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#8ddaff"/>
+      <stop offset="1" stop-color="#48a8ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="58" fill="url(#panel)"/>
+  <path d="M84 113V92a44 44 0 0 1 88 0v21" fill="none" stroke="#dcf4ff" stroke-width="20"/>
+  <rect x="54" y="100" width="148" height="114" rx="24" fill="#0b121e"/>
+  <rect x="54" y="98" width="148" height="112" rx="24" fill="url(#case)"/>
+  <path d="M116 154a18 18 0 1 1 24 0l3 22q0 5-5 5h-20q-5 0-5-5z" fill="#101824"/>
+</svg>

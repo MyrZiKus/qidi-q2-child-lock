@@ -2,8 +2,11 @@
 
 import hashlib
 import re
+import struct
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
+import build_windows
 import installer
 import package
 import pytest
@@ -78,6 +81,41 @@ def test_supported_version(tmp_path, value):
     assert setup_q2.read_version(tmp_path) == value
 
 
+@pytest.mark.parametrize("suffix", ["", "a7", "b2", "rc1"])
+def test_fixed_windows_version(suffix):
+    assert build_windows.fixed_version("12.34.65535" + suffix) == (12, 34, 65535, 0)
+    with pytest.raises(ValueError, match="16-bit"):
+        build_windows.fixed_version("1.65536.0" + suffix)
+
+
+def test_signpath_restricts_the_setup_executable():
+    root = ElementTree.parse(setup_q2.ROOT / "signpath/artifact-configuration.xml").getroot()
+    ns = {"": "http://signpath.io/artifact-configuration/v1"}
+    assert root.find("parameters/parameter", ns).attrib == {"name": "version", "required": "true"}
+    [pe] = root.findall("zip-file/pe-file", ns)
+    [sign] = root.iterfind(".//authenticode-sign", ns)
+    assert sign in list(pe)
+    metadata = build_windows.METADATA
+    assert pe.get("path").replace("${version}", release.VERSION) == release.EXE
+    assert pe.get("original-filename") == "${file.name}"
+    assert metadata["OriginalFilename"] == release.EXE
+    assert pe.get("product-name") == metadata["ProductName"] == "QIDI Q2 Child Lock"
+    assert pe.get("company-name") == metadata["CompanyName"]
+    assert pe.get("product-version") == pe.get("file-version") == "${version}"
+    assert metadata["ProductVersion"] == metadata["FileVersion"] == release.VERSION
+
+
+def test_icon_sizes_and_binary_packaging():
+    name = build_windows.ICON
+    icon = (setup_q2.ROOT / name).read_bytes()
+    assert package.source_bytes(name) == icon
+    assert struct.unpack_from("<HHH", icon) == (0, 1, 7)
+    for i, size in enumerate((256, 128, 64, 48, 32, 24, 16)):
+        w, h, count, offset = struct.unpack_from("<BB6xII", icon, 6 + 16 * i)
+        assert w == h == size % 256
+        assert count and offset + count <= len(icon)
+
+
 def sidecar(path):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     path.with_name(path.name + ".sha256").write_bytes(f"{digest}  {path.name}\n".encode())
@@ -90,7 +128,16 @@ def test_portable_package_is_repeatable_and_contains_docs(tmp_path):
     root = release.unpack(one.parent, tmp_path / "unpacked")
     assert setup_q2.read_version(root) == release.VERSION
     assert setup_q2.bundle(root) == setup_q2.bundle()
-    for name in ("README.ru.md", "COMPATIBILITY.md", "CHANGELOG.md", "RELEASING.md"):
+    for name in (
+        "README.ru.md",
+        "COMPATIBILITY.md",
+        "CHANGELOG.md",
+        "RELEASING.md",
+        "SIGNING.md",
+        "signpath/artifact-configuration.xml",
+        build_windows.ICON,
+        "desktop/child-lock.svg",
+    ):
         assert (root / name).is_file()
     assert not (root / "ROADMAP.md").exists()
     assert not (root / "dist").exists()
