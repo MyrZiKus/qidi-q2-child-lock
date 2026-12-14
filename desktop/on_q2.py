@@ -56,7 +56,45 @@ def unpack(blob, digest, root):
         path.write_bytes(value.encode("utf-8"))
 
 
-def execute(action, variant, root):
+def require_inactive():
+    for name, expected in [("ActiveState", "inactive"), ("UnitFileState", "disabled")]:
+        state = subprocess.check_output(
+            ["systemctl", "show", "-p", name, "--value", "qidi-child-lock.service"], text=True
+        )
+        if state.strip() != expected:
+            raise ValueError("Unexpected service state. Inspect the installation.")
+
+
+def save_settings(config, settings):
+    dest = config.ROOT
+    app = Path("/opt/qidi-child-lock")
+    if (
+        dest.is_symlink()
+        or not dest.is_dir()
+        or dest.stat().st_uid != 0
+        or dest.stat().st_mode & 0o077
+        or app.is_symlink()
+        or not (app / ".managed").is_file()
+        or config.CONFIG.is_symlink()
+        or (app / "qidi_child_lock/config.py").read_bytes() != Path(config.__file__).read_bytes()
+    ):
+        raise ValueError("Refusing unknown installation")
+    cfg = (
+        config.validate(config.read(config.CONFIG))
+        if config.CONFIG.exists()
+        else config.DEFAULT.copy()
+    )
+    cfg["timeout"] = settings["timeout"]
+    if settings["digest"] is not None:
+        cfg.update(salt=settings["salt"], digest=settings["digest"])
+    require_inactive()
+    config.write(cfg)
+    if config.validate(config.read(config.CONFIG)) != cfg:
+        raise ValueError("Settings verification failed")
+    print("Settings verified.")
+
+
+def execute(action, variant, root, settings=None):
     commands = {
         "diagnose": ["scripts/diagnose.sh"],
         "check": ["scripts/install.sh"],
@@ -65,9 +103,20 @@ def execute(action, variant, root):
             "--install-with-stop" if variant == "stop" else "--install",
         ],
         "remove": ["scripts/uninstall.sh"],
+        "settings": None,
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
+    if action == "settings" and settings is None:
+        raise ValueError("Missing settings")
+    if settings is not None:
+        if action not in ("settings", "install"):
+            raise ValueError("Unexpected settings")
+        sys.path.insert(0, str(root / "src"))
+        from qidi_child_lock import config
+
+        if config.validate(settings)["auto"]:
+            raise ValueError("Auto-lock must stay disabled")
     if action != "diagnose":
         if platform.machine() != "aarch64":
             raise ValueError("Requires Q2 ARM64")
@@ -77,7 +126,8 @@ def execute(action, variant, root):
         if package.strip() != "install ok installed":
             raise ValueError("Q2 firmware package missing")
         check_idle()
-    subprocess.run(["/bin/sh", *commands[action]], cwd=root, check=True)
+    if action != "settings":
+        subprocess.run(["/bin/sh", *commands[action]], cwd=root, check=True)
     if action == "install":
         destination = Path("/opt/qidi-child-lock/qidi_child_lock")
         pairs = [(p, destination / p.name) for p in (root / "src/qidi_child_lock").glob("*.py")]
@@ -99,15 +149,12 @@ def execute(action, variant, root):
             )
         if any(a.read_bytes() != b.read_bytes() for a, b in pairs):
             raise ValueError("Installed file verification failed. Do not start the service.")
-        for name, expected in [("ActiveState", "inactive"), ("UnitFileState", "disabled")]:
-            state = subprocess.check_output(
-                ["systemctl", "show", "-p", name, "--value", "qidi-child-lock.service"], text=True
-            )
-            if state.strip() != expected:
-                raise ValueError("Unexpected service state. Inspect the installation.")
+        require_inactive()
         print(
             f"Verified {len(pairs)} files. Service inactive and disabled. Touchscreen remains unlocked."
         )
+    if settings is not None:
+        save_settings(config, settings)
 
 
 if __name__ == "__main__":
@@ -116,8 +163,14 @@ if __name__ == "__main__":
     try:
         with tempfile.TemporaryDirectory(prefix="q2-guard-", dir="/tmp") as tmp:
             directory = Path(tmp).resolve()
+            settings = None
+            if sys.argv[4:] == ["stream"]:
+                print("Q2-READY", flush=True)
+                settings = json.loads(sys.stdin.buffer.readline(2048))
             unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
-            execute(sys.argv[2], sys.argv[3], directory)
+            execute(sys.argv[2], sys.argv[3], directory, settings)
+            if sys.argv[4:] == ["stream"]:
+                print("Q2-DONE", flush=True)
     except (
         OSError,
         ValueError,

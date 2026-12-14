@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The lock screen and its desktop preview are in Russian. The installer menus are in English. The 0.3.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The 0.4.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -14,17 +14,38 @@ The lock screen and its desktop preview are in Russian. The installer menus are 
 
 The optional button requests [Moonraker emergency stop](https://moonraker.readthedocs.io/en/latest/external_api/printer/#emergency-stop). It can put Klipper in shutdown and ruin a print. Children can still trigger it by holding for two seconds. There is no additional confirmation or PIN. The two-second delay applies only to this optional software control. The button depends on the panel, guard and printer software. Both variants use the same exclusive input driver, which suppresses stock touchscreen actions. The installer leaves the service disabled. For the owner-approved continuous profile with overlay STOP, see [continuous locking](README.md#continuous-mode-and-hardware-limits).
 
-## 1. Prepare your computer
+## Windows setup
+
+The standalone `QidiChildLock-0.4.0-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
+
+1. Select **RU** or **EN**. Choose a screen and switch between **Printing** and **Keypad** offline. The variant selection affects new installations only.
+2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
+3. Use **Printer details** to inspect the system. The GUI checks the user's SSH `known_hosts` file. For a new host, compare the SHA-256 fingerprint with a trusted source before accepting it for this window. A key mismatch blocks the connection. The GUI never writes host keys to disk.
+4. On a supervised, cold, idle printer with remote starts prevented, select **Check compatibility**. Review the report. Preflight cannot verify physical visibility, calibration or emergency access.
+5. Reenter any passwords on **Connection**. In **Settings**, optionally enter four digits twice and choose a timeout from 1 to 86,400 seconds. **Install** repeats preflight and refuses existing installations. The new service stays inactive and disabled. Auto-lock stays off. Complete the [hardware checklist](README.md#physical-qualification-checklist) separately with owner approval before any activation.
+6. **Apply to existing installation** changes settings on a compatible managed installation with an inactive, disabled service. Blank PIN fields preserve the previous verifier. This operation preserves the auto-lock setting and screen variant. **Remove** stops the service and deletes the profile and PIN after confirmation. The same cold-idle requirements apply to both actions.
+
+If installation is interrupted after files were copied, leave the service off and verify the installation manually before retrying. No in-place upgrade or automatic backup is included.
+
+To build the standalone EXE on Windows with Python 3.13 and Tk, run these commands from the extracted source root. The build performs a hidden startup test and writes a SHA-256 sidecar in `dist`.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install paramiko==5.1.0 pyinstaller==6.22.3
+.\.venv\Scripts\python.exe desktop/build_windows.py
+```
+
+## 1. Prepare your computer for the console menu
 
 Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and the OpenSSH client. The interactive preview also needs Tk. No third-party Python packages are needed for normal use. Run the launcher as your regular computer user.
 
 | Computer | Start the menu from the extracted directory | Check prerequisites |
 |---|---|---|
-| Windows | Double-click `Install-Windows.cmd` or run `.\\Install-Windows.cmd` in PowerShell | `python --version` or `py -3 --version`, then `ssh -V` |
+| Windows | Run `.\Install-Windows.cmd --cli` in PowerShell | `python --version` or `py -3 --version`, then `ssh -V` |
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\\qidi-q2-child-lock-0.3.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.3.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.3.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\qidi-q2-child-lock-0.4.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.4.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.4.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 

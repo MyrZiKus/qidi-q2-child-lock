@@ -1,0 +1,239 @@
+"""Windows installer backend. All SSH work runs outside the Tk event loop."""
+
+import base64
+import hashlib
+import json
+import re
+import secrets
+import shlex
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import setup_q2
+
+sys.path.insert(0, str(setup_q2.ROOT / "src"))
+from qidi_child_lock import config  # noqa: E402
+
+VERSION = "0.4.0"
+ACTIONS = ("diagnose", "check", "install", "settings", "remove")
+
+
+class Problem(Exception):
+    """Only finite, local message keys cross the boundary into the UI."""
+
+
+def settings_for(action, timeout, pin, repeat):
+    if action not in ("install", "settings"):
+        return None
+    if not re.fullmatch("[0-9]{1,5}", timeout) or not 1 <= int(timeout) <= 86400:
+        raise Problem("timeout_error")
+    if pin != repeat or (pin and not re.fullmatch("[0-9]{4}", pin)):
+        raise Problem("pin_error")
+    cfg = dict(config.DEFAULT, timeout=int(timeout))
+    return config.change_pin(cfg, pin) if pin else cfg
+
+
+def validate(host, user, port, password, sudo):
+    try:
+        if not re.fullmatch("[0-9]{1,5}", port):
+            raise ValueError()
+        setup_q2.destination(host, user, int(port))
+    except ValueError:
+        raise Problem("address_error") from None
+    if any(c in password + sudo for c in "\r\n\0"):
+        raise Problem("auth")
+    return int(port)
+
+
+def fingerprint(key):
+    digest = hashlib.sha256(key.asbytes()).digest()
+    return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+
+
+class SessionKeys:
+    """Remember independently confirmed unknown keys in memory for this window."""
+
+    def __init__(self):
+        self.keys = {}
+
+    def verify(self, name, key, confirm):
+        value = fingerprint(key)
+        if name in self.keys:
+            if self.keys[name] != value:
+                raise Problem("changed")
+        elif not confirm(name, key.get_name(), value):
+            raise Problem("cancelled")
+        self.keys[name] = value
+
+
+def failure(log):
+    for needle, reason in [
+        ("Installed, inactive", "partial"),
+        ("Ineligible printer state", "cold"),
+        ("No current Moonraker", "cold"),
+        ("Already exists", "exists"),
+        ("Existing unit", "exists"),
+        ("Unexpected service state", "active"),
+        ("Refusing unknown installation", "unknown_install"),
+        ("Stock service required", "client"),
+        ("Requires Q2", "platform"),
+        ("Requires root", "platform"),
+        ("qd-q2-system", "platform"),
+        ("dpkg-query", "platform"),
+        ("preflight", "probe"),
+        ("install.sh", "probe"),
+    ]:
+        if needle in log:
+            return reason
+    return "remote"
+
+
+def summarize(log):
+    # Only public, bounded hardware fields. Never echo arbitrary remote text.
+    rows = []
+    for line in log.splitlines():
+        if re.fullmatch(
+            r"(?:Kernel/CPU: |qd-q2-system |libdrm2 |systemd |Python |Touch /dev/input/|"
+            r"CRTC |/sys/class/graphics/|rockchipdrmfb|480,|Verified [0-9]+ files\.)"
+            r"[a-zA-Z0-9 ._:,~/+\[\]-]{0,112}",
+            line,
+        ):
+            rows.append(line)
+    return "\n".join(rows[:15])
+
+
+def exchange(channel, action, variant, settings, sudo_password):
+    if action not in ACTIONS or variant not in ("standard", "stop"):
+        raise Problem("remote")
+    if (action in ("settings", "install")) != (settings is not None):
+        raise Problem("remote")
+    if settings is not None and config.validate(settings)["auto"]:
+        raise Problem("remote")
+    payload = setup_q2.bundle()
+    if len(payload) >= 512 * 1024:
+        raise Problem("package")
+    runner = (setup_q2.ROOT / "desktop/on_q2.py").read_text(encoding="utf-8")
+    prompt = "Q2-SUDO-" + secrets.token_hex(12)
+    cmd = shlex.join(
+        [
+            "sudo",
+            "-k",
+            "-S",
+            "-p",
+            prompt,
+            "--",
+            "/usr/bin/python3",
+            "-IB",
+            "-c",
+            runner,
+            hashlib.sha256(payload).hexdigest(),
+            action,
+            variant,
+            "stream",
+        ]
+    )
+    channel.settimeout(15)
+    channel.set_combine_stderr(True)
+    channel.exec_command(cmd)
+    deadline = time.monotonic() + 90
+    output = bytearray()
+    sent_password = started = False
+    while True:
+        if time.monotonic() > deadline or len(output) > 131072:
+            raise Problem("interrupted")
+        try:
+            block = channel.recv(8192)
+        except socket.timeout:
+            continue
+        if not block:
+            break
+        output.extend(block)
+        if not started and prompt.encode() in output:
+            if sent_password or not sudo_password:
+                raise Problem("sudo_error")
+            channel.sendall((sudo_password + "\n").encode())
+            sent_password = True
+            output.clear()
+        if not started and b"Q2-READY\n" in output:
+            started = True
+            # Transfer only the verifier after sudo has finished authenticating.
+            channel.sendall(json.dumps(settings).encode("ascii") + b"\n" + payload)
+            channel.shutdown_write()
+            output.clear()
+    log = output.decode("utf-8", errors="replace")
+    if not started:
+        raise Problem("sudo_error" if sent_password or "sudo:" in log else failure(log))
+    while not channel.exit_status_ready():
+        if time.monotonic() > deadline:
+            raise Problem("interrupted")
+        time.sleep(0.05)
+    if channel.recv_exit_status() != 0 or not log.rstrip().endswith("Q2-DONE"):
+        raise Problem(failure(log))
+    return summarize(log)
+
+
+def run(keys, confirm, action, host, user, port, password, sudo, variant, settings):
+    try:
+        import paramiko
+    except ImportError:
+        raise Problem("dependency") from None
+
+    class Verify(paramiko.MissingHostKeyPolicy):
+        def missing_host_key(self, client, hostname, key):
+            keys.verify(hostname, key, confirm)
+
+    port = validate(host, user, port, password, sudo)
+    name = host if port == 22 else f"[{host}]:{port}"
+    with paramiko.SSHClient() as client:
+        known = Path.home() / ".ssh/known_hosts"
+        try:
+            if known.exists():
+                client.load_host_keys(str(known))
+            verified = client.get_host_keys().lookup(name)
+            if (
+                verified
+                and name in keys.keys
+                and not any(fingerprint(k) == keys.keys[name] for k in verified.values())
+            ):
+                raise Problem("changed")
+        except (OSError, ValueError, paramiko.SSHException):
+            raise Problem("known_hosts") from None
+        client.set_missing_host_key_policy(Verify())
+        try:
+            client.connect(
+                host,
+                port=port,
+                username=user,
+                password=password or None,
+                look_for_keys=False,
+                allow_agent=not password,
+                timeout=10,
+                auth_timeout=15,
+                banner_timeout=10,
+                channel_timeout=15,
+            )
+            transport = client.get_transport()
+            key = transport.get_remote_server_key()
+            if verified:
+                # SSHClient verified this key against known_hosts before login.
+                keys.keys.setdefault(name, fingerprint(key))
+            keys.verify(name, key, confirm)
+            with transport.open_session(timeout=15) as channel:
+                # Paramiko can wait indefinitely for an exec acknowledgement.
+                timer = threading.Timer(100, transport.close)
+                timer.daemon = True
+                timer.start()
+                try:
+                    report = exchange(channel, action, variant, settings, sudo or password)
+                finally:
+                    timer.cancel()
+            return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"
+        except paramiko.BadHostKeyException:
+            raise Problem("changed") from None
+        except paramiko.AuthenticationException:
+            raise Problem("auth") from None
+        except (OSError, EOFError, paramiko.SSHException):
+            raise Problem("interrupted") from None

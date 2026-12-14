@@ -1,0 +1,187 @@
+"""Installer text. The printer preview uses the actual Russian panel artwork."""
+
+TEXT = {
+    "title": ("Установка", "Setup"),
+    "preview": ("Предпросмотр", "Preview"),
+    "offline": ("Без подключения", "Offline preview"),
+    "printing": ("Печать", "Printing"),
+    "keypad": ("Ввод PIN", "Keypad"),
+    "variant": ("Вариант экрана", "Screen variant"),
+    "standard": ("Стандартный", "Standard"),
+    "stop": ("С кнопкой «Стоп»", "With STOP"),
+    "standard_note": (
+        "Во время блокировки штатные кнопки недоступны. На этом экране нет кнопки остановки.",
+        "The lock blocks stock touchscreen controls. This screen has no stop button.",
+    ),
+    "stop_note": (
+        "Во время печати удержание «Стоп» 2 секунды отправляет запрос без PIN. На паузе и при потере данных кнопка скрыта.",
+        "During printing, hold STOP for 2 seconds to send a request without a PIN. Pause or lost data hides the button.",
+    ),
+    "connect": ("Подключение", "Connection"),
+    "back": ("Вернуться к подключению", "Back to connection"),
+    "options": ("Настройки", "Settings"),
+    "report": ("Отчёт", "Report"),
+    "host": ("IP-адрес или имя принтера", "Printer IP or hostname"),
+    "port": ("Порт", "Port"),
+    "user": ("Пользователь", "Username"),
+    "password": ("Пароль SSH", "SSH password"),
+    "sudo": ("Пароль sudo, если отличается", "Sudo password, if different"),
+    "credentials": (
+        "Пустой пароль SSH включает вход через SSH-агент. Пароли не сохраняются на диске.",
+        "Leave the SSH password blank to use an SSH agent. Passwords are never saved to disk.",
+    ),
+    "diagnose": ("Сведения о принтере", "Printer details"),
+    "check": ("Проверить совместимость", "Check compatibility"),
+    "install": ("Установить", "Install"),
+    "settings": ("Применить к установленной версии", "Apply to existing installation"),
+    "remove": ("Удалить", "Remove"),
+    "pin": ("Новый PIN", "New PIN"),
+    "repeat": ("Повторите PIN", "Repeat PIN"),
+    "timeout": ("Тайм-аут блокировки, с", "Auto-lock delay, seconds"),
+    "pin_note": (
+        "Введите 4 цифры или оставьте оба поля пустыми. При установке PIN можно задать позже. При изменении настроек пустые поля сохраняют прежний PIN.",
+        "Enter 4 digits or leave both fields blank. You can set a PIN later. Blank fields preserve the PIN on an existing installation.",
+    ),
+    "delay_note": (
+        "От 1 до 86 400 секунд. Таймер действует только после отдельного включения автоблокировки.",
+        "1 to 86,400 seconds. The timer only applies once auto-lock is enabled separately.",
+    ),
+    "inactive": (
+        "После установки служба остаётся выключенной.",
+        "The service stays disabled after installation.",
+    ),
+    "reenter": (
+        "Перед новой операцией проверьте данные входа.",
+        "Review your login details before the next operation.",
+    ),
+    "empty": (
+        "Здесь появятся результаты проверки и установки.",
+        "Check and installation results will appear here.",
+    ),
+    "busy": (
+        "Выполняется операция. Дождитесь ответа принтера.",
+        "Operation in progress. Waiting for the printer.",
+    ),
+    "wait": (
+        "Дождитесь завершения операции перед выходом.",
+        "Wait for the operation to finish before closing.",
+    ),
+    "confirm": ("Подтвердите действие", "Confirm action"),
+    "supervise": (
+        "Принтер остыл и находится в простое (Idle)? Убедитесь, что никто не запустит печать удалённо.",
+        "Is the printer cold and Idle? Supervise the printer and prevent remote starts.",
+    ),
+    "check_question": (
+        "Проверить экран и сенсор без захвата управления?",
+        "Probe the display and touch hardware without capturing input?",
+    ),
+    "install_question": (
+        "Установить выбранный вариант? Служба останется выключенной. Для активации нужны отдельные аппаратные проверки и согласие владельца.",
+        "Install the selected variant? The service will stay disabled. Activation requires separate hardware checks and owner consent.",
+    ),
+    "settings_question": (
+        "Применить настройки к выключенной службе? Новый PIN заменит предыдущий.",
+        "Apply settings to the disabled service? A new PIN will replace the previous PIN.",
+    ),
+    "remove_question": (
+        "Удалить Child Lock, профиль и PIN с принтера? Служба будет остановлена. Это действие нельзя отменить.",
+        "Remove Child Lock, its profile and PIN from the printer? The service will stop. This cannot be undone.",
+    ),
+    "pin_yes": ("PIN будет задан", "Set new PIN"),
+    "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),
+    "trust": (
+        "Ключ этого принтера неизвестен. Сверьте отпечаток с владельцем или через доверенный канал. Если отпечаток совпадает, доверять ключу до закрытия окна?",
+        "New printer key. Verify this fingerprint independently with the owner or a trusted source. If it matches, trust this key until this window closes?",
+    ),
+    "changed": (
+        "Ключ SSH изменился. Соединение отклонено. Проверьте адрес и отпечаток принтера.",
+        "SSH host key changed. Connection refused. Verify the address and printer fingerprint.",
+    ),
+    "known_hosts": (
+        "Не удалось прочитать файл known_hosts. Проверьте файл ключей SSH.",
+        "Cannot read known_hosts. Check your SSH host keys file.",
+    ),
+    "cancelled": ("Действие отменено.", "Operation cancelled."),
+    "pin_error": (
+        "Введите одинаковый PIN из четырёх цифр в оба поля.",
+        "Enter the same four digits in both PIN fields.",
+    ),
+    "timeout_error": (
+        "Введите целое число от 1 до 86 400 секунд.",
+        "Enter a whole number from 1 to 86,400 seconds.",
+    ),
+    "address_error": (
+        "Проверьте адрес, пользователя и порт SSH (1–65535).",
+        "Check the hostname, username and SSH port (1–65535).",
+    ),
+    "auth": (
+        "Не удалось войти по SSH. Проверьте имя, пароль или SSH-агент.",
+        "SSH login failed. Check the username, password or agent.",
+    ),
+    "sudo_error": (
+        "Нет доступа sudo. Проверьте пароль и права пользователя.",
+        "Sudo access failed. Check the password and account permissions.",
+    ),
+    "interrupted": (
+        "Нет ответа по SSH. Проверьте адрес и сеть. Если операция прервалась, проверьте состояние службы перед повтором.",
+        "No SSH response. Check the address and network. Verify the service state before retrying an interrupted operation.",
+    ),
+    "remote": (
+        "Результат не подтверждён. Проверьте состояние принтера и службы через SSH.",
+        "Result unconfirmed. Inspect the printer and service over SSH.",
+    ),
+    "package": (
+        "Проверьте комплектность архива и версию установщика.",
+        "Check the archive contents and installer version.",
+    ),
+    "dependency": (
+        "Для SSH установите Paramiko или запустите готовый EXE.",
+        "Install Paramiko for SSH or use the bundled EXE.",
+    ),
+    "partial": (
+        "Файлы скопированы, но проверка установки или настроек не завершена. Не запускайте службу.",
+        "Files copied, but installation or settings could not be verified. Leave the service off.",
+    ),
+    "cold": (
+        "Нужны свежие данные Moonraker, состояние Idle и температуры ниже 40 °C при выключенном нагреве.",
+        "Requires fresh Moonraker data, Idle state, heaters off and temperatures below 40 °C.",
+    ),
+    "exists": (
+        "Обнаружена существующая установка. Перезапись отключена. Перед удалением сохраните настройки.",
+        "Existing installation detected. Overwrite is disabled. Save your settings before removal.",
+    ),
+    "active": (
+        "Настройки можно менять только у остановленной службы с отключённым автозапуском.",
+        "Settings require an inactive and disabled service.",
+    ),
+    "unknown_install": (
+        "Установка не распознана или несовместима с этой версией.",
+        "Unknown or incompatible installation.",
+    ),
+    "client": ("Штатный клиент QIDI должен работать.", "The stock QIDI client must be running."),
+    "platform": (
+        "Проверьте модель Q2, ARM64, пакет qd-q2-system и системный Python 3.9+.",
+        "Check Q2 model, ARM64, qd-q2-system and system Python 3.9+.",
+    ),
+    "probe": (
+        "Проверка не пройдена. Проверьте штатный клиент, сенсор Goodix и доступ к экрану DRM по инструкции INSTALL.md.",
+        "Preflight failed. Check the stock client, Goodix input and DRM access in INSTALL.md.",
+    ),
+    "diagnose_ok": (
+        "Сведения получены. Совместимость оборудования ещё не проверена.",
+        "Printer details received. Hardware compatibility has not been tested.",
+    ),
+    "check_ok": (
+        "Предварительная проверка пройдена. Проверьте работу сенсора и видимость экрана отдельно перед активацией.",
+        "Preflight passed. Verify physical touch and visibility separately before activation.",
+    ),
+    "install_ok": (
+        "Установка проверена. Служба выключена, экран разблокирован. Дальнейшие проверки описаны в README.md.",
+        "Installation verified. Service disabled and touchscreen unlocked. See README.md for hardware checks.",
+    ),
+    "remove_ok": ("Child Lock и настройки PIN удалены.", "Child Lock and PIN settings removed."),
+    "settings_ok": (
+        "Настройки сохранены и проверены. Служба выключена.",
+        "Settings saved and verified. Service disabled.",
+    ),
+}
