@@ -82,6 +82,15 @@ def channel(monkeypatch):
 
 REPORT = dict.fromkeys(diagnostics.FIELDS, "unknown")
 REPORT["firmware"] = "01.01.02.01"
+FRESH = dict(
+    REPORT,
+    files="absent",
+    guard="absent",
+    startup="absent",
+    pin="unset",
+    pending="absent",
+    settings="absent",
+)
 REPORT_LINE = (diagnostics.PREFIX + json.dumps(REPORT) + "\n").encode()
 
 
@@ -531,7 +540,10 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path, tk_root):
                 "enable_boot",
                 "disable_boot",
             ):
-                wizard.start(action)
+                if action == "install":
+                    wizard._start(action)
+                else:
+                    wizard.start(action)
                 _, _, operation, address, rows, note = confirm.call_args.args
                 assert operation == action and address == "mks@q2.local:22"
                 if action in ("install", "language"):
@@ -547,6 +559,7 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path, tk_root):
         run.assert_not_called()
         confirm.return_value.result = True
         confirm.return_value.startup = True
+        run.side_effect = [FRESH, "local mock"]
         wizard.start("install")
         wizard.start("remove")
         until = time.monotonic() + 3
@@ -554,7 +567,9 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path, tk_root):
             root.update()
             time.sleep(0.01)
         assert wizard.result == "startup_ok" and wizard.detail == "local mock"
-        assert run.call_count == 1 and run.call_args.args[-2] == "stop"
+        assert [c.args[2] for c in run.call_args_list] == ["diagnose", "install"]
+        assert run.call_args_list[0].args[-1] is None
+        assert run.call_args.args[-2] == "stop"
         assert run.call_args.kwargs["screen"] == "en"
         assert run.call_args.kwargs["startup"] is True
         assert not any(wizard.fields[k].get() for k in ("pin", "repeat"))
@@ -576,7 +591,7 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path, tk_root):
         wizard.start("update")
         gui.simpledialog.askstring.assert_not_called()
         assert confirm.call_args.kwargs["boot_choice"] is True
-        assert not wizard.busy and run.call_count == 1
+        assert not wizard.busy and run.call_count == 2
         wizard.fields["host"].set("other.local")
         assert not wizard.fields["password"].get() and wizard.boot_choice is None
         wizard.draw()
@@ -632,6 +647,7 @@ def test_install_collision_then_update_reuses_session(monkeypatch, tk_root):
         monkeypatch.setattr(gui.simpledialog, "askstring", prompt)
         run = Mock(
             side_effect=[
+                FRESH,
                 installer.Problem("exists"),
                 installer.ActionResult("update_boot_ok", "verified"),
             ]
@@ -800,5 +816,108 @@ def test_hardware_guide_requires_deliberate_choice(monkeypatch, tk_root):
                     isinstance(w, gui.tk.Button) and w["text"] == wizard.t("hardware")
                     for w in root.winfo_children()
                 )
+    finally:
+        root.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wizard")
+def test_install_detects_existing_pin_before_reading_form(monkeypatch, tk_root):
+    import windows_setup as gui
+
+    root = gui.tk.Toplevel(tk_root)
+    root.withdraw()
+    wizard = gui.Wizard(root)
+    wizard.fields["host"].set("q2.local")
+    wizard.fields["password"].set("session-password")
+    confirm = Mock()
+    confirm.return_value.result = True
+    confirm.return_value.startup = False
+    monkeypatch.setattr(gui, "Confirmation", confirm)
+    monkeypatch.setattr(gui.messagebox, "showwarning", Mock(side_effect=AssertionError))
+    run = Mock()
+    monkeypatch.setattr(installer, "run", run)
+
+    def wait():
+        until = time.monotonic() + 3
+        while wizard.busy and time.monotonic() < until:
+            root.update()
+            time.sleep(0.01)
+        assert not wizard.busy
+
+    def detect(report):
+        run.reset_mock()
+        confirm.reset_mock()
+        run.side_effect = [report]
+        wizard.start("install")
+        wait()
+        confirm.assert_not_called()
+        run.assert_called_once()
+        assert run.call_args.args[2] == "diagnose" and run.call_args.args[-1] is None
+        assert run.call_args.kwargs["startup"] is False
+        return {
+            w["text"]: w
+            for w in root.winfo_children()
+            if isinstance(w, gui.tk.Button) and int(w.place_info().get("y", 0)) >= 400
+        }
+
+    try:
+        current = dict(
+            REPORT,
+            files="same",
+            pin="configured",
+            settings="valid",
+            guard="inactive",
+            startup="disabled",
+            pending="absent",
+            profile="unverified",
+            client="active",
+            klipper="active",
+            moonraker="active",
+            language="ru",
+            backup="absent",
+            arch="aarch64",
+            display="found",
+            touch="found",
+            python="3.9.4",
+            kernel="5.10.160",
+        )
+        actions = detect(current)
+        assert wizard.t("hardware") in actions and wizard.t("install") not in actions
+        assert any(
+            isinstance(w, gui.tk.Label) and w["text"] == wizard.t("saved_pin")
+            for w in root.winfo_children()
+        )
+        run.side_effect = ["verified"]
+        actions[wizard.t("enable_boot")].invoke()
+        wait()
+        assert wizard.result == "enable_boot_ok"
+        assert run.call_args.args[2] == "enable_boot" and run.call_args.args[-1] is None
+        assert run.call_args.args[6] == "session-password"
+        wizard.choose(lang=1)
+        assert wizard.t("enable_boot") not in detect(dict(current, startup="enabled"))
+        wizard.from_copy = True
+        actions = detect(dict(current, files="other"))
+        assert wizard.t("update") in actions
+        wizard.fields["pin"].set("12")
+        actions = detect(dict(current, files="other"))
+        run.side_effect = [installer.ActionResult("update_boot_ok", "verified")]
+        actions[wizard.t("update")].invoke()
+        wait()
+        assert run.call_args.args[2] == "update" and run.call_args.args[-1] is None
+        assert wizard.result == "update_boot_ok"
+        actions = detect(dict(current, pin="unset"))
+        assert wizard.t("enable_boot") not in actions and wizard.t("hardware") not in actions
+        actions[wizard.t("set_pin")].invoke()
+        assert wizard.tab == "options"
+        for state in (
+            dict(current, settings="unsafe", pin="unknown"),
+            dict(current, pending="valid"),
+            dict(FRESH, guard="active"),
+            dict(FRESH, pin="configured"),
+            dict(REPORT),
+            installer.Problem("auth"),
+        ):
+            actions = detect(state)
+            assert wizard.t("set_pin") not in actions and wizard.t("enable_boot") not in actions
     finally:
         root.destroy()

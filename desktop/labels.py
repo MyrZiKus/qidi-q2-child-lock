@@ -315,6 +315,21 @@ TEXT = {
         "Installed files match this package. No changes made. Screen operation is unconfirmed.",
     ),
     "install": ("Установить", "Install"),
+    "detect": ("Проверка установки", "Checking installation"),
+    "detected": ("Локер установлен", "Child Lock installed"),
+    "saved_pin": (
+        "PIN уже задан на Q2. Вводить его повторно не нужно. Файлы совпадают с этой версией.",
+        "A PIN is already set on the Q2. No need to re-enter it. Installed files match this version.",
+    ),
+    "update_saved_pin": (
+        "PIN уже задан на Q2. Нажмите «Обновить», чтобы заменить файлы с сохранением PIN и тайм-аута.",
+        "A PIN is already set on the Q2. Choose Update to replace the files and keep the PIN and delay.",
+    ),
+    "missing_pin": (
+        "Локер установлен без PIN. Для автозапуска и проверки экрана задайте PIN в настройках.",
+        "Child Lock is installed without a PIN. Set one in Settings for startup and screen checks.",
+    ),
+    "set_pin": ("Задать PIN", "Set PIN"),
     "settings": ("Применить к установленной версии", "Apply to existing installation"),
     "remove": ("Удалить", "Remove"),
     "pin": ("Новый PIN", "New PIN"),
@@ -331,8 +346,8 @@ TEXT = {
     "unchanged": ("без изменений", "unchanged"),
     "no_changes": ("Введите новый PIN или тайм-аут.", "Enter a new PIN or delay."),
     "inactive": (
-        "Автозапуск можно выбрать при установке с PIN.",
-        "Choose startup during installation with a PIN.",
+        "«Установить» сначала проверит, есть ли локер на Q2.",
+        "Install checks for an existing copy on the Q2 first.",
     ),
     "reenter": (
         "Для завершения сеанса закройте установщик.",

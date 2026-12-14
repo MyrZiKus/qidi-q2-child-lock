@@ -8,6 +8,7 @@ PREFIX = "Q2-REPORT "
 # Wire data contains only known codes and bounded version strings.
 # Never show arbitrary command output, hostnames, file paths or device names.
 FIELDS = {
+    "pin": ("PIN на Q2", "PIN on Q2"),
     "firmware": ("Прошивка Q2", "Q2 firmware"),
     "expected": ("Версия в профиле", "Profile firmware"),
     "language": ("Язык экрана Q2", "Q2 screen language"),
@@ -28,6 +29,8 @@ FIELDS = {
     "python": ("Python", "Python"),
 }
 VALUES = {
+    "configured": ("задан", "set"),
+    "unset": ("не задан", "not set"),
     "unknown": ("неизвестно", "unknown"),
     "ru": ("русский", "Russian"),
     "en": ("английский", "English"),
@@ -54,6 +57,7 @@ VALUES = {
 }
 UNITS = ("active", "inactive", "failed", "absent")
 OPTIONS = {
+    "pin": ("configured", "unset"),
     "files": ("absent", "partial", "unsafe", "same", "other"),
     "language": ("absent", "ru", "en", "legacy_ru", "fallback"),
     "profile": ("absent", "unsafe", "mismatch", "unverified", "qualifying", "matched"),

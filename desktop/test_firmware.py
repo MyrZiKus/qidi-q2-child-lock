@@ -237,7 +237,8 @@ def test_wizard_load_and_comparison_do_not_connect(monkeypatch):
         wizard.load_copy()
         assert wizard.screen == "en" and wizard.lang == 0
         assert wizard.fields["timeout"].get() == "900"
-        wizard.start("install")
+        # Only the fresh-install branch requires a new PIN after loading a copy.
+        wizard._start("install")
         assert gui.messagebox.showwarning.call_args.args[1] == wizard.t("need_pin")
         wizard.messages.put(("prepare_ok", ""))
         wizard.poll()

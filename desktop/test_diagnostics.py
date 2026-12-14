@@ -41,6 +41,8 @@ def test_complete_report_schema_and_translations():
         {"backup": "0412"},
         {"guard": "enabled"},
         {"settings": "valid 1234"},
+        {"pin": "0427"},
+        {"pin": True},
         {"python": "3.9.4.1"},
     ],
 )
@@ -107,6 +109,7 @@ def test_read_only_report_describes_firmware_mismatch(device, capsys):
     raw = capsys.readouterr().out
     report = d.parse(raw)
     assert report["files"] == "other" and report["settings"] == "valid"
+    assert report["pin"] == "configured"
     assert report["startup"] == "enabled" and report["guard"] == "active"
     assert report["display"] == report["touch"] == "found"
     assert report["firmware"] == "01.01.02.01" and report["expected"] == "01.01.01.02"
@@ -120,6 +123,18 @@ def test_read_only_report_describes_firmware_mismatch(device, capsys):
     assert tree() == before
     on_q2.check_idle.assert_not_called()
     subprocess.run.assert_not_called()
+
+
+def test_pin_presence_requires_a_valid_verifier(device):
+    import inspection as i
+
+    config.write(config.DEFAULT)
+    report = i.collect(device)
+    assert report["settings"] == "valid" and report["pin"] == "unset"
+    config.CONFIG.write_text('{"digest":"invalid"}')
+    assert i.collect(device)["pin"] == "unknown"
+    config.CONFIG.unlink()
+    assert i.collect(device)["pin"] == "unset"
 
 
 def test_matched_profile_is_not_a_lock_assertion(device):
