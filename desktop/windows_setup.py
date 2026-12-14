@@ -195,20 +195,22 @@ class Wizard:
                 30,
             )
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=125, width=404, height=1)
-        for i, key in enumerate(("connect", "options", "report")):
+        x = 566
+        for key, width in (("connect", 126), ("options", 108), ("versions", 90), ("report", 80)):
             button(
                 r,
                 self.t(key),
-                566 + i * 135,
+                x,
                 85,
-                134,
+                width,
                 lambda v=key: self.choose(tab=v),
                 WHITE,
                 BLUE if self.tab == key else GRAY,
                 39,
             )
             if self.tab == key:
-                tk.Frame(r, bg=BLUE).place(x=566 + i * 135, y=123, width=134, height=3)
+                tk.Frame(r, bg=BLUE).place(x=x, y=123, width=width, height=3)
+            x += width
         if self.tab == "connect":
             field("host", 566, 147, 296).focus_set()
             field("port", 874, 147, 96)
@@ -225,13 +227,21 @@ class Wizard:
             field("timeout", 566, 298, 404)
             label(r, self.t("delay_note"), 566, 374, 404, 14, GRAY)
             button(r, self.t("settings"), 566, 445, 404, lambda: self.start("settings"))
+        elif self.tab == "versions":
+            label(r, self.t("update_title").format(installer.VERSION), 566, 147, 404, 17, INK, True)
+            label(r, self.t("update_note"), 566, 179, 404, 14, GRAY)
+            button(r, self.t("update"), 566, 250, 404, lambda: self.start("update"), BLUE, WHITE)
+            tk.Frame(r, bg="#d4e0ea").place(x=566, y=313, width=404, height=1)
+            label(r, self.t("rollback_title"), 566, 335, 404, 17, INK, True)
+            label(r, self.t("rollback_note"), 566, 367, 404, 14, GRAY)
+            button(r, self.t("rollback"), 566, 445, 404, lambda: self.start("rollback"))
         else:
             ok = self.result.endswith("_ok")
             color = (
                 "#097455"
                 if ok
                 else GRAY
-                if self.result in ("empty", "busy", "cancelled")
+                if self.result in ("empty", "busy", "cancelled", "current")
                 else "#b4333c"
             )
             if self.last:
@@ -262,7 +272,7 @@ class Wizard:
         tk.Frame(r, bg="#d4e0ea").place(x=566, y=508, width=404, height=1)
         note = "reenter" if self.tab == "report" and self.last and not self.busy else "inactive"
         label(r, self.t(note), 566, 521, 404, 14, GRAY)
-        if self.tab == "report":
+        if self.tab in ("report", "versions"):
             button(
                 r,
                 self.t("back"),
@@ -270,8 +280,8 @@ class Wizard:
                 554,
                 404,
                 lambda: self.choose(tab="connect"),
-                BLUE,
-                WHITE,
+                LIGHT if self.tab == "versions" else BLUE,
+                BLUE if self.tab == "versions" else WHITE,
                 43,
             )
             return
@@ -373,7 +383,7 @@ def main():
         assert (ROOT / "desktop/on_q2.py").is_file()
         wizard = Wizard(root)
         for language in (0, 1):
-            for tab in ("connect", "options", "report"):
+            for tab in ("connect", "options", "versions", "report"):
                 wizard.choose(lang=language, tab=tab, variant="stop", keypad=True)
                 root.update_idletasks()
         root.destroy()

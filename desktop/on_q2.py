@@ -105,6 +105,8 @@ def execute(action, variant, root, settings=None):
         ],
         "remove": ["scripts/uninstall.sh"],
         "settings": None,
+        "update": None,
+        "rollback": None,
     }
     if action not in commands or variant not in ("standard", "stop"):
         raise ValueError("Unknown request")
@@ -130,6 +132,12 @@ def execute(action, variant, root, settings=None):
         if package.strip() != "install ok installed":
             raise ValueError("Q2 firmware package missing")
         check_idle()
+    if action in ("update", "rollback"):
+        sys.path[:0] = [str(root / "desktop"), str(root / "src")]
+        import maintenance
+
+        maintenance.perform(root, action, check_idle, require_inactive)
+        return
     if action != "settings":
         subprocess.run(["/bin/sh", *commands[action]], cwd=root, check=True)
     if action == "install":
@@ -172,7 +180,15 @@ if __name__ == "__main__":
                 print("Q2-READY", flush=True)
                 settings = json.loads(sys.stdin.buffer.readline(2048))
             unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
-            execute(sys.argv[2], sys.argv[3], directory, settings)
+            # Serialize desktop operations, including after a client disconnect.
+            import fcntl
+
+            with open("/run/qidi-child-lock-setup.lock", "a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ValueError("Setup already running") from None
+                execute(sys.argv[2], sys.argv[3], directory, settings)
             if sys.argv[4:] == ["stream"]:
                 print("Q2-DONE", flush=True)
     except (

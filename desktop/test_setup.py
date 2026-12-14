@@ -222,6 +222,7 @@ def test_inactive_install_remove(tmp_path, variant):
     cmd = ["sh", "scripts/install.sh", variant]
     subprocess.run(cmd, check=True, env=env, cwd=root)
     assert subprocess.run(cmd, env=env, cwd=root).returncode != 0
+    subprocess.run(["sh", "scripts/install.sh", "--check-update"], check=True, env=env, cwd=root)
     assert "start" not in trace.read_text() and "enable" not in trace.read_text()
     assert (root / "opt/qidi-child-lock/qidi_child_lock/stop.py").is_file()
     profile = root / "etc/qidi-child-lock/profile.json"
@@ -229,6 +230,8 @@ def test_inactive_install_remove(tmp_path, variant):
     if profile.exists():
         p = json.loads(profile.read_text())
         assert p["stop_button"] and not any(v for k, v in p.items() if k.endswith("_verified"))
+    for name in (".previous.json", ".pending.json"):
+        (root / "opt/qidi-child-lock" / name).write_text("test")
     subprocess.run(["sh", "scripts/uninstall.sh"], check=True, env=env, cwd=root)
     assert not (root / "opt/qidi-child-lock").exists() and not profile.parent.exists()
     (root / "src/qidi_child_lock/stop.py").unlink()

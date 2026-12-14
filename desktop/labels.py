@@ -20,6 +20,19 @@ TEXT = {
     "connect": ("Подключение", "Connection"),
     "back": ("Вернуться к подключению", "Back to connection"),
     "options": ("Настройки", "Settings"),
+    "versions": ("Версии", "Versions"),
+    "update": ("Обновить", "Update"),
+    "rollback": ("Откатить", "Roll back"),
+    "update_title": ("Обновление из пакета {}", "Update from package {}"),
+    "update_note": (
+        "Установщик проверит Q2 и сохранит копию программы на принтере. Сначала остановите службу и отключите автозапуск.",
+        "Setup checks the Q2 and saves a backup on the printer. Stop the service and disable automatic startup first.",
+    ),
+    "rollback_title": ("Возврат к предыдущей версии", "Restore previous version"),
+    "rollback_note": (
+        "Откат вернёт файлы программы из копии на Q2. В обоих случаях сохранятся текущие PIN, тайм-аут и вариант экрана. Аппаратные проверки нужно повторить.",
+        "Restore program files from the Q2 backup. Both actions keep your current PIN, delay and screen variant. Repeat hardware checks before activation.",
+    ),
     "report": ("Отчёт", "Report"),
     "host": ("IP-адрес или имя принтера", "Printer IP or hostname"),
     "port": ("Порт", "Port"),
@@ -86,8 +99,16 @@ TEXT = {
         "Apply settings to the disabled service? A new PIN will replace the previous PIN.",
     ),
     "remove_question": (
-        "Удалить Child Lock, профиль и PIN с принтера? Служба будет остановлена. Это действие нельзя отменить.",
-        "Remove Child Lock, its profile and PIN from the printer? The service will stop. This cannot be undone.",
+        "Удалить Child Lock, профиль, PIN и резервные копии с принтера? Служба будет остановлена. Это действие нельзя отменить.",
+        "Remove Child Lock, its profile, PIN and backups from the printer? The service will stop. This cannot be undone.",
+    ),
+    "update_question": (
+        "Обновить Child Lock? Текущие файлы заменят предыдущую резервную копию. PIN и тайм-аут сохранятся. Аппаратные подтверждения и калибровка сбросятся. Служба останется выключенной.",
+        "Update Child Lock? Current files will replace the previous backup. Keep the PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
+    ),
+    "rollback_question": (
+        "Восстановить файлы программы из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения и калибровка сбросятся. Служба останется выключенной.",
+        "Restore program files from the Q2 backup? Keep the current PIN and delay, reset hardware approvals and calibration, and leave the service disabled.",
     ),
     "pin_yes": ("PIN будет задан", "Set new PIN"),
     "pin_no": ("Без изменения PIN", "Leave PIN unchanged"),
@@ -161,8 +182,36 @@ TEXT = {
         "Existing installation detected. Overwrite is disabled. Save your settings before removal.",
     ),
     "active": (
-        "Настройки можно менять только у остановленной службы с отключённым автозапуском.",
-        "Settings require an inactive and disabled service.",
+        "Остановите службу Child Lock и отключите автозапуск. Проверьте, что экран свободен.",
+        "Stop Child Lock and disable automatic startup. Verify that the touchscreen is free.",
+    ),
+    "current": (
+        "Файлы программы уже совпадают. Изменений нет.",
+        "Program files already match. No changes made.",
+    ),
+    "setup_busy": (
+        "На Q2 ещё работает установщик. Дождитесь завершения.",
+        "Setup is already running on the Q2. Wait for it to finish.",
+    ),
+    "backup_error": (
+        "Копия отсутствует или не прошла проверку. Оставьте службу выключенной.",
+        "Backup missing or invalid. Leave the service off.",
+    ),
+    "restored": (
+        "Операция не удалась. Исходные файлы восстановлены. Перед запуском повторите аппаратные проверки.",
+        "Operation failed. Original files restored. Repeat hardware checks before activation.",
+    ),
+    "recovery": (
+        "Замена файлов не завершена. Оставьте службу выключенной. Используйте «Откатить» для восстановления.",
+        "Replacement incomplete. Leave the service disabled and use Roll back to recover.",
+    ),
+    "update_ok": (
+        "Обновление проверено. Копия сохранена на Q2. Служба выключена. Повторите аппаратные проверки.",
+        "Update verified. Backup saved on the Q2. Service disabled. Repeat hardware checks.",
+    ),
+    "rollback_ok": (
+        "Файлы восстановлены и проверены. Служба выключена. Повторите аппаратные проверки.",
+        "Files restored and verified. Service disabled. Repeat hardware checks.",
     ),
     "unknown_install": (
         "Установка не распознана или несовместима с этой версией.",

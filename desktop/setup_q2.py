@@ -18,6 +18,7 @@ ROOT = (
 )
 MODULES = "__init__ art cli config display manager owner panel runtime safety status stop touch ui".split()
 FILES = (
+    "desktop/maintenance.py",
     "scripts/diagnose.sh",
     "scripts/install.sh",
     "scripts/uninstall.sh",
@@ -27,7 +28,7 @@ FILES = (
     "config/profile.stop.example.json",
     *(f"src/qidi_child_lock/{module}.py" for module in MODULES),
 )
-ACTIONS = ("preview", "diagnose", "check", "install", "remove")
+ACTIONS = ("preview", "diagnose", "check", "install", "remove", "update", "rollback")
 
 
 def bundle(root=ROOT):
@@ -108,10 +109,10 @@ def main(argv=None):
     interactive = args.action is None
     if interactive:
         print(
-            "1  Offline preview\n2  Read printer metadata\n3  Check display and touch capabilities\n4  Install inactive\n5  Remove including PIN"
+            "1  Offline preview\n2  Read printer metadata\n3  Check display and touch capabilities\n4  Install inactive\n5  Remove including PIN and backups\n6  Update inactive installation\n7  Roll back to previous files"
         )
         answer = input("Select [1]: ").strip() or "1"
-        if answer not in ("1", "2", "3", "4", "5"):
+        if answer not in {str(i) for i in range(1, len(ACTIONS) + 1)}:
             return 2
         args.action = ACTIONS[int(answer) - 1]
         if args.action in ("preview", "install") and not args.with_stop:
@@ -130,10 +131,15 @@ def main(argv=None):
     if interactive:
         args.user = input(f"SSH user [{args.user}]: ").strip() or args.user
     target = destination(host, args.user, args.port)
-    if args.action in ("install", "remove", "check"):
+    if args.action in ("install", "remove", "check", "update", "rollback"):
         print("Use a cold, idle, supervised Q2. Prevent remote starts. Never run during a job.")
         if args.action == "remove":
-            print("Removes the service, local profile and PIN verifier.")
+            print("Removes the service, local profile, PIN verifier and backups.")
+        elif args.action in ("update", "rollback"):
+            print(
+                "Requires inactive, disabled service. Keep current PIN and delay. Reset hardware approvals."
+            )
+            print("Update replaces the previous backup. Rollback restores the last saved program.")
         elif args.action == "install":
             print("Install inactive. STOP preset:", args.with_stop)
         phrase = args.action.upper()

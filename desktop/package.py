@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from setup_q2 import FILES, ROOT
 
-NAME = "qidi-q2-child-lock-0.4.0"
+NAME = "qidi-q2-child-lock-0.5.0"
 PUBLIC = (
     "README.md",
     "INSTALL.md",
@@ -24,6 +24,7 @@ PUBLIC = (
     "desktop/labels.py",
     "desktop/build_windows.py",
     "desktop/test_installer.py",
+    "desktop/test_maintenance.py",
     "desktop/on_q2.py",
     "desktop/package.py",
     "desktop/test_setup.py",

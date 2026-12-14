@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The 0.4.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The 0.5.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -16,7 +16,7 @@ The optional button requests [Moonraker emergency stop](https://moonraker.readth
 
 ## Windows setup
 
-The standalone `QidiChildLock-0.4.0-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
+The standalone `QidiChildLock-0.5.0-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
 
 1. Select **RU** or **EN**. Choose a screen and switch between **Printing** and **Keypad** offline. The variant selection affects new installations only.
 2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent or standard key files in `~/.ssh`. Use the agent for encrypted keys. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
@@ -27,7 +27,7 @@ The standalone `QidiChildLock-0.4.0-Windows.exe` includes Python, Tk and the SSH
 
 Leave the delay empty to keep the current value when changing only the PIN. A fresh installation defaults to 60 seconds. Leave both PIN fields empty to change only the delay.
 
-If the SSH result is unknown, the operation may still finish on the printer. Leave the service off, wait and verify the files, service and PIN settings before retrying. If installation completed without settings, use **Apply to existing installation**. No in-place upgrade or automatic backup is included.
+If the SSH result is unknown, the operation may still finish on the printer. Leave the service off, wait and verify the files, service and PIN settings before retrying. If installation completed without settings, use **Apply to existing installation**. See [Update and rollback](#update-and-rollback) for existing installations.
 
 To build the standalone EXE on Windows with Python 3.13 and Tk, run these commands from the extracted source root. The build performs a hidden startup test and writes a SHA-256 sidecar in `dist`.
 
@@ -47,7 +47,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\qidi-q2-child-lock-0.4.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.4.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.4.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+If you received a checksum, compare it with `Get-FileHash .\qidi-q2-child-lock-0.5.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.5.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.5.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
 
 ## 2. Try the offline preview
 
@@ -64,9 +64,11 @@ Remote actions require SSH and sudo on the Q2. OpenSSH may prompt twice for logi
 | 2 · Diagnose | Read metadata without opening the touchscreen or display. No installed files or service changes. |
 | 3 · Check | On a supervised cold, idle Q2, query input capabilities and DRM access. The cursor fallback uses TEST_ONLY. No touch capture or visible image. |
 | 4 · Install | Choose the variant. Repeat the checks, copy the files and verify their contents and disabled service state. |
-| 5 · Remove | Delete the managed installation and its PIN verifier and profile. |
+| 5 · Remove | Delete the managed installation, PIN verifier, profile and local backups. |
+| 6 · Update | Back up and replace the installed program with this package. |
+| 7 · Roll back | Restore the previous program or recover an incomplete replacement. |
 
-Prevent remote starts before checking, installing or removing. These actions require explicit confirmation in the launcher. They reject active printing, pauses, stale status, active heater targets and temperatures at or above 40 °C. Wait for the printer to reach Idle. Never force it into this state or change printer thresholds. No launcher starts a print, writes firmware or enables the service.
+Prevent remote starts before checking, installing, updating, rolling back or removing. These actions require explicit confirmation in the launcher. They reject active printing, pauses, stale status, active heater targets and temperatures at or above 40 °C. Wait for the printer to reach Idle. Never force it into this state or change printer thresholds. No launcher starts a print, writes firmware or enables the service.
 
 ### Command-line examples
 
@@ -98,9 +100,23 @@ Hold one finger inside the button until the ring fills. Releasing early, leaving
 - **Запрос принят** (accepted) means Moonraker replied successfully. Verify the physical machine independently.
 - **Нет ответа** (no acknowledgement) means the result is unknown. A delayed request may still take effect. Use independent emergency controls when needed. The guard never retries automatically.
 
+## Update and rollback
+
+Use **Versions** in Windows setup or choose **6** or **7** in the console. Both operations require a supervised, cold, idle Q2 with remote starts prevented. The managed service must already be stopped and disabled. Check that the stock panel is usable. Both actions repeat the hardware probe and leave the service off. Only installations with the same module layout and compatible settings are supported.
+
+**Update** installs the program from the supplied package. It does not check for a newer release online or compare release numbers. Identical program files leave the profile and any existing backup untouched. This includes switching from installer 0.4.0 to 0.5.0 with the same printer code.
+
+**Roll back** restores program files from the last successful replacement. Each successful replacement saves the displaced program as the single previous copy. The installer checks SHA-256 and the exact file list. The private root-owned copy stays on the Q2 under `/opt/qidi-child-lock/.previous.json`. It excludes the PIN verifier, configuration and hardware profile.
+
+Both operations retain the current PIN, delay, auto-lock preference and screen variant. A replacement resets calibration and hardware approvals, even when automatic recovery restores the original files. Repeat the [hardware checklist](README.md#physical-qualification-checklist) before activating with the owner's approval.
+
+If replacement fails, setup attempts to restore the previous program automatically. After an interruption **Roll back** prioritizes the verified pending copy in `.pending.json`. Leave the service disabled if recovery fails. Never edit a backup to bypass validation. Removing the installation also deletes both backups.
+
+These backups only cover Child Lock. A Q2 firmware change could remove the program and backups or invalidate hardware compatibility. A changed firmware package version blocks capture with an old profile on startup. Recheck the printer after any firmware change, even if the package version looks unchanged.
+
 ## Remove or change variants
 
-No in-place overwrite is attempted. Removal deletes the local PIN verifier and hardware profile. Preserve private settings securely before removal if required. To change variants, remove the existing managed installation first, then repeat the compatibility checks and select the other variant. Requalify before enabling.
+Fresh installation refuses existing files. Removal deletes the local PIN verifier, hardware profile and backups. Preserve private settings securely before removal if required. To change variants, remove the existing managed installation first, then repeat the compatibility checks and select the other variant. Requalify before enabling.
 
 ```sh
 python3 desktop/setup_q2.py remove --host q2.local

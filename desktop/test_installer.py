@@ -145,6 +145,16 @@ def test_removal_failure_is_not_preflight():
     assert installer.failure("Command ['/bin/sh', 'scripts/install.sh'] failed") == "probe"
 
 
+def test_identical_update_never_claims_a_new_backup(channel):
+    channel.recv.side_effect = [
+        b"Q2-READY\n",
+        b"Already up to date. No files changed.\nQ2-DONE\n",
+        b"",
+    ]
+    with pytest.raises(installer.Problem, match="current"):
+        installer.exchange(channel, "update", "standard", None, "")
+
+
 @pytest.mark.parametrize("state", [["active"], ["inactive", "enabled"]])
 def test_settings_refuse_running_or_enabled_service(monkeypatch, state):
     monkeypatch.setattr(on_q2.subprocess, "check_output", Mock(side_effect=state))
@@ -314,10 +324,10 @@ def test_windows_dialogs_and_worker(monkeypatch):
         confirm = Mock(return_value=False)
         monkeypatch.setattr(gui.messagebox, "askyesno", confirm)
         for lang in (0, 1):
-            for tab in ("connect", "options", "report"):
+            for tab in ("connect", "options", "versions", "report"):
                 wizard.choose(lang=lang, tab=tab, variant="stop", keypad=True)
                 root.update_idletasks()
-            for action in ("remove", "settings", "install", "check"):
+            for action in ("remove", "settings", "install", "check", "update", "rollback"):
                 wizard.start(action)
                 assert confirm.call_args.kwargs["default"] == "no"
                 assert "0123" not in str(confirm.call_args)

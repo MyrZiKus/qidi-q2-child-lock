@@ -17,8 +17,8 @@ import setup_q2
 sys.path.insert(0, str(setup_q2.ROOT / "src"))
 from qidi_child_lock import config  # noqa: E402
 
-VERSION = "0.4.0"
-ACTIONS = ("diagnose", "check", "install", "settings", "remove")
+VERSION = "0.5.0"
+ACTIONS = ("diagnose", "check", "install", "settings", "remove", "update", "rollback")
 
 
 class Problem(Exception):
@@ -74,6 +74,10 @@ class SessionKeys:
 
 def failure(log):
     for needle, reason in [
+        ("Setup already running", "setup_busy"),
+        ("Missing or invalid backup", "backup_error"),
+        ("Previous files restored", "restored"),
+        ("Recovery required", "recovery"),
         ("Installed, inactive", "partial"),
         ("Ineligible printer state", "cold"),
         ("No current Moonraker", "cold"),
@@ -183,6 +187,11 @@ def exchange(channel, action, variant, settings, sudo_password):
         raise Problem("unconfirmed")
     if status != 0:
         raise Problem(failure(log))
+    if (
+        action in ("update", "rollback")
+        and "Already up to date. No files changed." in log.splitlines()
+    ):
+        raise Problem("current")
     return summarize(log)
 
 

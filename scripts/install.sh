@@ -6,13 +6,15 @@ app=/opt/qidi-child-lock
 cli=/usr/local/bin/qidi-child-lock
 unit=/etc/systemd/system/qidi-child-lock.service
 etc=/etc/qidi-child-lock
-for path in "$app" "$cli" "$unit" "$etc"; do
-    if [ -e "$path" ] || [ -L "$path" ]; then echo "Already exists: $path"; exit 1; fi
-done
 command -v systemctl >/dev/null
 command -v install >/dev/null
-if systemctl cat qidi-child-lock.service >/dev/null 2>&1; then
-    echo "Existing unit detected"; exit 1
+if [ "${1-}" != --check-update ]; then
+    for path in "$app" "$cli" "$unit" "$etc"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then echo "Already exists: $path"; exit 1; fi
+    done
+    if systemctl cat qidi-child-lock.service >/dev/null 2>&1; then
+        echo "Existing unit detected"; exit 1
+    fi
 fi
 systemctl is-active --quiet qidi-client.service || { echo 'Stock service required'; exit 1; }
 /usr/bin/python3 -IB -c 'import sys,hashlib
@@ -21,6 +23,7 @@ sys.path.insert(0,"src")
 from qidi_child_lock.runtime import run
 run("probe")'
 echo 'Preflight passed. No proof of hardware compatibility.'
+[ "${1-}" != --check-update ] || exit 0
 [ "$#" -ne 0 ] || { echo 'Use --install or --install-with-stop for inactive installation.'; exit 0; }
 [ "$#" = 1 ] && { [ "$1" = --install ] || [ "$1" = --install-with-stop ]; } || exit 2
 umask 077
