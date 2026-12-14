@@ -85,7 +85,7 @@ REPORT["firmware"] = "01.01.02.01"
 REPORT_LINE = (diagnostics.PREFIX + json.dumps(REPORT) + "\n").encode()
 
 
-@pytest.mark.parametrize("action", [a for a in installer.ACTIONS if a != "prepare"])
+@pytest.mark.parametrize("action", [a for a in installer.ACTIONS if a not in ("prepare", "backup")])
 def test_stream_only_after_sudo_and_ready(channel, action):
     cfg = installer.settings_for(action, "90", "0061", "0061")
     channel.recv.side_effect = [
@@ -93,12 +93,15 @@ def test_stream_only_after_sudo_and_ready(channel, action):
         b"DO-abc",
         b"Q2-RE",
         b"ADY\n",
-        b"private banner\nTouch /dev/input/event1\n" + REPORT_LINE + b"Q2-DONE\n",
+        b"private banner\nTouch /dev/input/event1\n"
+        + REPORT_LINE
+        + (b"Q2-STARTUP-ENABLED\n" if action == "enable_boot" else b"")
+        + b"Q2-DONE\n",
         b"",
     ]
     screen = "en" if action == "language" else None
     text = installer.exchange(channel, action, "standard", cfg, "test-password", screen=screen)
-    assert text == (REPORT if action == "diagnose" else "Touch /dev/input/event1")
+    assert text == (REPORT if action in ("diagnose", "check") else "Touch /dev/input/event1")
     command = shlex.split(channel.exec_command.call_args.args[0])
     if screen:
         assert command.pop() == "screen=en"
@@ -120,6 +123,27 @@ def test_missing_diagnostic_report_never_falls_back_to_raw_output(channel):
     channel.recv.side_effect = [b"Q2-READY\n", b"Python 192.168.10.1\nQ2-DONE\n", b""]
     with pytest.raises(installer.Problem, match="invalid_report"):
         installer.exchange(channel, "diagnose", "standard", None, "")
+
+
+def test_install_startup_request_requires_pin_and_ack(channel):
+    with pytest.raises(installer.Problem, match="need_pin"):
+        installer.exchange(
+            channel, "install", "standard", installer.config.DEFAULT, "", startup=True
+        )
+    channel.exec_command.assert_not_called()
+    cfg = installer.settings_for("install", "900", "0123", "0123")
+    channel.recv.side_effect = [b"Q2-READY\n", b"Q2-DONE\n", b""]
+    with pytest.raises(installer.Problem, match="startup_unknown"):
+        installer.exchange(channel, "install", "stop", cfg, "", screen="en", startup=True)
+    cmd = shlex.split(channel.exec_command.call_args.args[0])
+    assert on_q2.options(cmd[-2:]) == {"screen": "en", "startup": True}
+    for args in (["startup=off"], ["startup=on", "startup=on"]):
+        with pytest.raises(ValueError):
+            on_q2.options(args)
+    with pytest.raises(ValueError, match="PIN"):
+        on_q2.execute("install", "stop", None, installer.config.DEFAULT, stream=True, startup=True)
+    channel.recv.side_effect = [b"Q2-READY\n", b"Q2-STARTUP-ENABLED\nQ2-DONE\n", b""]
+    assert installer.exchange(channel, "install", "stop", cfg, "", startup=True) == ""
 
 
 def test_no_password_prompt_and_failed_script(channel):
@@ -342,11 +366,21 @@ def test_ssh_roundtrip_through_local_socketpair(monkeypatch, tmp_path, use_key):
         assert not errors and not thread.is_alive()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
-def test_confirmation_buttons_and_long_address(monkeypatch):
+@pytest.fixture(scope="module")
+def tk_root():
     import windows_setup as gui
 
     root = gui.tk.Tk()
+    root.withdraw()
+    yield root
+    root.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
+def test_confirmation_buttons_and_long_address(monkeypatch, tk_root):
+    import windows_setup as gui
+
+    root = gui.tk.Toplevel(tk_root)
     root.withdraw()
 
     # Build the actual widgets without mapping a modal window on the developer's desktop.
@@ -380,6 +414,7 @@ def test_confirmation_buttons_and_long_address(monkeypatch):
                         ("PIN", wizard.t("pin_later")),
                     ],
                     wizard.t("stop_note"),
+                    has_pin=approve,
                 )
                 assert dialog.winfo_reqwidth() <= 560 and dialog.winfo_reqheight() <= 622
                 cancel, install = dialog.initial_focus.master.winfo_children()
@@ -387,17 +422,20 @@ def test_confirmation_buttons_and_long_address(monkeypatch):
                 assert cancel["text"] == wizard.t("cancel")
                 assert install["text"] == wizard.t("install")
                 assert dialog.bind("<Escape>")
+                assert not dialog.boot.get()
+                dialog.boot.set(True)
                 (install if approve else cancel).invoke()
                 assert bool(dialog.result) is approve
+                assert dialog.startup is approve
     finally:
         root.destroy()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Tk window test")
-def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
+def test_windows_dialogs_and_worker(monkeypatch, tmp_path, tk_root):
     import windows_setup as gui
 
-    root = gui.tk.Tk()
+    root = gui.tk.Toplevel(tk_root)
     root.withdraw()
     try:
         wizard = gui.Wizard(root)
@@ -415,6 +453,7 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
         monkeypatch.setattr(installer, "run", run)
         confirm = Mock()
         confirm.return_value.result = None
+        confirm.return_value.startup = False
         monkeypatch.setattr(gui, "Confirmation", confirm)
         for lang in (0, 1):
             for tab in ("connect", "options", "versions", "firmware", "report"):
@@ -429,6 +468,9 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
                 "update",
                 "rollback",
                 "prepare",
+                "backup",
+                "enable_boot",
+                "disable_boot",
             ):
                 wizard.start(action)
                 _, _, operation, address, rows, note = confirm.call_args.args
@@ -445,16 +487,38 @@ def test_windows_dialogs_and_worker(monkeypatch, tmp_path):
                 assert wizard.fields["pin"].get() == "0123"
         run.assert_not_called()
         confirm.return_value.result = True
+        confirm.return_value.startup = True
         wizard.start("install")
         wizard.start("remove")
         until = time.monotonic() + 3
         while wizard.busy and time.monotonic() < until:
             root.update()
             time.sleep(0.01)
-        assert wizard.result == "install_ok" and wizard.detail == "local mock"
+        assert wizard.result == "startup_ok" and wizard.detail == "local mock"
         assert run.call_count == 1 and run.call_args.args[-2] == "stop"
         assert run.call_args.kwargs["screen"] == "en"
+        assert run.call_args.kwargs["startup"] is True
         assert not any(wizard.fields[k].get() for k in ("pin", "repeat", "password", "sudo"))
+        managed = dict(REPORT, files="other", pending="absent", guard="active", startup="enabled")
+        wizard.choose(tab="report", last="check", result="check_ok", detail=managed)
+
+        def shortcuts():
+            return {
+                widget["text"]
+                for widget in root.winfo_children()
+                if isinstance(widget, gui.tk.Button)
+            }
+
+        actions = {wizard.t("backup"), wizard.t("update")}
+        assert actions <= shortcuts()
+        monkeypatch.setattr(gui.simpledialog, "askstring", Mock(return_value=None))
+        wizard.start("update")
+        gui.simpledialog.askstring.assert_called_once()
+        assert not wizard.busy and run.call_count == 1
+        wizard.fields["host"].set("other.local")
+        wizard.draw()
+        assert not actions.intersection(shortcuts())
+        wizard.choose(result="install_ok", last="install", detail="local mock")
         path = tmp_path / "report.txt"
         dialog = Mock(return_value=str(path))
         monkeypatch.setattr(gui.filedialog, "asksaveasfilename", dialog)

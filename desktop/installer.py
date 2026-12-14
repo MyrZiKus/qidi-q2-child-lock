@@ -30,6 +30,9 @@ ACTIONS = (
     "update",
     "rollback",
     "prepare",
+    "backup",
+    "enable_boot",
+    "disable_boot",
 )
 
 
@@ -86,6 +89,11 @@ class SessionKeys:
 
 def failure(log):
     for needle, reason in [
+        ("Startup unconfirmed", "startup_unknown"),
+        ("Startup cancelled", "startup_failed"),
+        ("Stop unconfirmed", "stop_unknown"),
+        ("Startup requires a PIN", "boot_pin"),
+        ("Startup requires matching files", "boot_update"),
         ("Preparation incomplete", "prepare_incomplete"),
         ("Recovery settings changed", "prepare_changed"),
         ("Invalid recovery settings", "prepare_invalid"),
@@ -129,11 +137,17 @@ def summarize(log):
     return "\n".join(rows[:15])
 
 
-def exchange(channel, action, variant, settings, sudo_password, *, screen=None):
-    if action not in (*ACTIONS, "snapshot") or variant not in ("standard", "stop"):
+def exchange(channel, action, variant, settings, sudo_password, *, screen=None, startup=False):
+    if (
+        action == "backup"
+        or action not in (*ACTIONS, "snapshot")
+        or variant not in ("standard", "stop")
+    ):
         raise Problem("remote")
     if (action in ("settings", "install", "prepare")) != (settings is not None):
         raise Problem("remote")
+    if startup and (action != "install" or not settings.get("digest")):
+        raise Problem("need_pin")
     if screen is not None or action == "language":
         if action not in ("language", "install") or screen not in ("ru", "en"):
             raise Problem("remote")
@@ -167,6 +181,7 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None):
             variant,
             "stream",
             *([] if screen is None else ["screen=" + screen]),
+            *(["startup=on"] if startup else []),
         ]
     )
     channel.settimeout(15)
@@ -218,7 +233,9 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None):
         if "Q2-PREPARED" not in log.splitlines():
             raise Problem("unconfirmed")
         return ""
-    if action == "diagnose":
+    if (startup or action == "enable_boot") and "Q2-STARTUP-ENABLED" not in log.splitlines():
+        raise Problem("startup_unknown")
+    if action == "diagnose" or (action == "check" and diagnostics.PREFIX in log):
         try:
             return diagnostics.parse(log)
         except (ValueError, RecursionError):
@@ -231,7 +248,7 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None):
     return summarize(log)
 
 
-def prepare(request, backup):
+def prepare(request, backup, *, backup_only=False):
     if not backup:
         raise Problem("copy_failed")
     path, passphrase = backup
@@ -247,6 +264,8 @@ def prepare(request, backup):
         raise Problem("copy_exists") from None
     except (OSError, ValueError, ImportError):
         raise Problem("copy_failed") from None
+    if backup_only:
+        return ""
     return request("prepare", data)
 
 
@@ -264,6 +283,7 @@ def run(
     backup=None,
     *,
     screen=None,
+    startup=False,
 ):
     try:
         import paramiko
@@ -319,17 +339,23 @@ def run(
                     timer.start()
                     try:
                         return exchange(
-                            channel, operation, variant, data, sudo or password, screen=screen
+                            channel,
+                            operation,
+                            variant,
+                            data,
+                            sudo or password,
+                            screen=screen,
+                            startup=startup,
                         )
                     except (OSError, EOFError, paramiko.SSHException):
                         raise Problem("unconfirmed") from None
                     finally:
                         timer.cancel()
 
-            if action == "prepare":
-                return prepare(request, backup)
+            if action in ("prepare", "backup"):
+                return prepare(request, backup, backup_only=action == "backup")
             report = request(action, settings)
-            if action == "diagnose":
+            if action == "diagnose" or isinstance(report, dict):
                 return report
             return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"
         except paramiko.BadHostKeyException:
