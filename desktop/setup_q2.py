@@ -16,6 +16,24 @@ ROOT = (
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
 )
+
+
+def read_version(root):
+    path = root / "VERSION"
+    if path.is_symlink() or path.resolve() != root.resolve() / "VERSION":
+        raise ValueError("Unexpected version path")
+    version = path.read_text(encoding="ascii").rstrip("\r\n")
+    number = r"(?:0|[1-9][0-9]*)"
+    if len(version) > 32 or not re.fullmatch(
+        rf"{number}\.{number}\.{number}(?:(?:a|b|rc){number})?", version
+    ):
+        raise ValueError("Invalid release version")
+    return version
+
+
+VERSION = read_version(ROOT)
+ARCHIVE_NAME = f"qidi-q2-child-lock-{VERSION}"
+WINDOWS_NAME = f"QidiChildLock-{VERSION}-Windows"
 MODULES = (ROOT / "config/modules.txt").read_text(encoding="ascii").splitlines()
 if (
     len(MODULES) != len(set(MODULES))
@@ -106,6 +124,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="QIDI Q2 Child Lock / experimental · inactive install"
     )
+    parser.add_argument("--version", action="version", version=f"QIDI Q2 Child Lock {VERSION}")
     parser.add_argument("action", nargs="?", choices=ACTIONS)
     parser.add_argument("--cli", action="store_true", help="Open the console menu on Windows")
     parser.add_argument("--host", help="Q2 IPv4 address or host name")

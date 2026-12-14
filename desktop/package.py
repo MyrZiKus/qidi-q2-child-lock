@@ -4,11 +4,16 @@ import hashlib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from setup_q2 import FILES, ROOT
+from setup_q2 import ARCHIVE_NAME, FILES, ROOT
 
-NAME = "qidi-q2-child-lock-0.5.0"
+NAME = ARCHIVE_NAME
 PUBLIC = (
+    "VERSION",
     "README.md",
+    "README.ru.md",
+    "CHANGELOG.md",
+    "COMPATIBILITY.md",
+    "RELEASING.md",
     "INSTALL.md",
     "ARCHITECTURE.md",
     "QUALIFICATION.md",
@@ -29,6 +34,9 @@ PUBLIC = (
     "desktop/test_firmware.py",
     "desktop/on_q2.py",
     "desktop/package.py",
+    "desktop/release.py",
+    "desktop/requirements-build.txt",
+    "desktop/test_release.py",
     "desktop/test_setup.py",
     "demo/preview.pyw",
     "demo/windows-setup.png",
@@ -66,6 +74,26 @@ PUBLIC = (
 )
 
 
+def source_bytes(name):
+    p = ROOT / name
+    if p.resolve() != p or not p.is_file():
+        raise ValueError(f"Untrusted path: {name}")
+    data = p.read_bytes()
+    if p.suffix != ".png":
+        data = data.replace(b"\r\n", b"\n")
+    if p.suffix == ".cmd":
+        data = data.replace(b"\n", b"\r\n")
+    return data
+
+
+def source_entry(name):
+    entry = ZipInfo(f"{NAME}/{name}")
+    entry.create_system = 3
+    executable = Path(name).suffix in (".command", ".sh") or name == "scripts/qidi-child-lock"
+    entry.external_attr = (0o100755 if executable else 0o100644) << 16
+    return entry
+
+
 def build(out):
     out.mkdir(exist_ok=True)
     package = out / (NAME + ".zip")
@@ -73,19 +101,7 @@ def build(out):
         raise ValueError("Duplicate archive entry")
     with ZipFile(package, "w") as archive:
         for name in sorted(PUBLIC):
-            p = ROOT / name
-            if p.resolve() != p or not p.is_file():
-                raise ValueError(f"Untrusted path: {name}")
-            data = p.read_bytes()
-            if p.suffix != ".png":
-                data = data.replace(b"\r\n", b"\n")
-            if p.suffix == ".cmd":
-                data = data.replace(b"\n", b"\r\n")
-            entry = ZipInfo(f"{NAME}/{name}")
-            entry.create_system = 3
-            executable = p.suffix in (".command", ".sh") or name == "scripts/qidi-child-lock"
-            entry.external_attr = (0o100755 if executable else 0o100644) << 16
-            archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
+            archive.writestr(source_entry(name), source_bytes(name), compress_type=ZIP_DEFLATED)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     package.with_suffix(".zip.sha256").write_bytes(f"{digest}  {package.name}\n".encode("ascii"))
     print(f"{package}  {digest}")

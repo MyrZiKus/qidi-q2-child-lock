@@ -2,7 +2,7 @@
 
 **Experimental alpha. Installation leaves the printer unlocked.** The computer launches the installer. The extension runs on the Q2 under Linux. Use the same extracted folder for preview, installation and removal. Keep a trusted offline copy for recovery.
 
-The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The 0.5.0 package includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
+The lock screen and its desktop preview are in Russian. Windows setup supports Russian and English. Console menus are in English. The [current package](VERSION) includes an offline cooperative panel demo. Installing the Python files does not enable action filtering in the stock client. See [panel integration limits](ARCHITECTURE.md#cooperative-panel).
 
 ## Pick a variant
 
@@ -16,7 +16,7 @@ The optional button requests [Moonraker emergency stop](https://moonraker.readth
 
 ## Windows setup
 
-The standalone `QidiChildLock-0.5.0-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
+The standalone `QidiChildLock-<version>-Windows.exe` includes Python, Tk and the SSH client for Windows x64. The source ZIP is separate. To use the GUI from source, install Python with Tk, run `python -m pip install "paramiko>=4,<6"` and open `Install-Windows.cmd`. Previews work without Paramiko.
 
 1. Select **RU** or **EN**. Choose a screen and switch between **Printing** and **Keypad** offline. The variant selection affects new installations only.
 2. Enter the printer hostname or IPv4 address, port and SSH username. Enter the SSH password or leave it empty to use an SSH agent or standard key files in `~/.ssh`. Use the agent for encrypted keys. Enter a separate sudo password if needed. The GUI clears these fields after starting each action. It requires sudo support without a terminal.
@@ -33,7 +33,7 @@ To build the standalone EXE on Windows with Python 3.13 and Tk, run these comman
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install paramiko==5.1.0 pyinstaller==6.22.3
+.\.venv\Scripts\python.exe -m pip install -r desktop/requirements-build.txt
 .\.venv\Scripts\python.exe desktop/build_windows.py
 ```
 
@@ -47,7 +47,7 @@ Extract the ZIP first. Keep the subfolders together. Use Python 3.9 or later and
 | macOS | In Terminal run `sh Install-macOS.command` | `python3 --version`, `ssh -V` |
 | Linux | In a terminal run `sh Install-Linux.sh` | `python3 --version`, `ssh -V` |
 
-If you received a checksum, compare it with `Get-FileHash .\qidi-q2-child-lock-0.5.0.zip` on Windows, `shasum -a 256 qidi-q2-child-lock-0.5.0.zip` on macOS or `sha256sum qidi-q2-child-lock-0.5.0.zip` on Linux. A checksum detects changes. Verify the source of the package separately.
+[Verify the download](RELEASING.md#verify-a-download) against the trusted SHA-256 checksums before opening the package.
 
 ## 2. Try the offline preview
 
@@ -136,7 +136,7 @@ If the installation survived, inspect its settings and leave it disabled until t
 
 Use **Versions** in Windows setup or choose **6** or **7** in the console. Both operations require a supervised, cold, idle Q2 with remote starts prevented. The managed service must already be stopped and disabled. Check that the stock panel is usable. Both actions repeat the hardware probe and leave the service off. The installer tracks managed Python modules in `.managed` and supports additions and removals. An empty marker denotes the original module list. Unrecognized Python files block replacement.
 
-**Update** installs the program from the supplied package. It does not check for a newer release online or compare release numbers. Identical program files leave the profile and any existing backup untouched. This includes switching from installer 0.4.0 to 0.5.0 with the same printer code.
+**Update** installs the program from the supplied package. It does not check for a newer release online or compare release numbers. Identical program files leave the profile and any existing backup untouched.
 
 **Roll back** restores the last program, its module list and the previous profile format, including calibration and plane ID. A successful rollback consumes the backup. A second attempt cannot reinstall the newer version. The private root-owned copy under `/opt/qidi-child-lock/.previous.json` includes the old configuration without the PIN salt or verifier. The installer verifies SHA-256 and the saved file list. Backups from the earlier program-only draft lack the required profile and are rejected.
 

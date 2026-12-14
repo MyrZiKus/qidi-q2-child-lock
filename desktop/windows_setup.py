@@ -534,8 +534,10 @@ class Wizard:
 
 def main():
     root = tk.Tk()
-    if sys.argv[1:] == ["--self-test"]:
+    if sys.argv[1:2] == ["--self-test"]:
         root.withdraw()
+        if sys.argv[2:] and sys.argv[2:] != [installer.VERSION]:
+            raise SystemExit(2)
         import tempfile
 
         import paramiko

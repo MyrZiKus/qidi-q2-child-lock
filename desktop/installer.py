@@ -19,7 +19,7 @@ import setup_q2
 sys.path.insert(0, str(setup_q2.ROOT / "src"))
 from qidi_child_lock import config  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = setup_q2.VERSION
 ACTIONS = ("diagnose", "check", "install", "settings", "remove", "update", "rollback", "prepare")
 
 
