@@ -184,6 +184,23 @@ def test_timeout_after_upload_is_not_a_cancellation(channel, monkeypatch):
     channel.sendall.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "message, reason",
+    [
+        ("Unsupported Q2 firmware version format", "firmware_format"),
+        ("Q2 firmware package missing", "firmware_missing"),
+    ],
+)
+def test_guide_reports_specific_firmware_error_before_first_step(channel, message, reason):
+    channel.recv.side_effect = [b"Q2-READY\n", f"Operation failed: {message}\n".encode(), b""]
+    channel.recv_exit_status.return_value = 1
+    ask = Mock()
+    with pytest.raises(installer.Problem, match=f"^{reason}$"):
+        installer.exchange(channel, "hardware", "stop", None, "", guide=installer.Guide(ask))
+    ask.assert_not_called()
+    assert all("qd-q2-system" in text for text in TEXT[reason])
+
+
 def test_removal_failure_is_not_preflight():
     assert installer.failure("Command ['/bin/sh', 'scripts/uninstall.sh'] failed") == "remove_error"
     assert installer.failure("Command ['/bin/sh', 'scripts/install.sh'] failed") == "probe"

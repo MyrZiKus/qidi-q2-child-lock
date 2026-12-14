@@ -507,6 +507,14 @@ TEXT = {
         "Unknown or incompatible installation.",
     ),
     "client": ("Штатный клиент QIDI должен работать.", "The stock QIDI client must be running."),
+    "firmware_format": (
+        "Пакет qd-q2-system найден, но формат номера прошивки не поддерживается. Проверьте версию прошивки на Q2.",
+        "The qd-q2-system package was found, but its version format is unsupported. Check the firmware version on the Q2.",
+    ),
+    "firmware_missing": (
+        "Не найден установленный пакет прошивки qd-q2-system. Проверьте адрес принтера и модель Q2.",
+        "No installed qd-q2-system firmware package was found. Check the printer address and Q2 model.",
+    ),
     "platform": (
         "Проверьте модель Q2, ARM64, пакет qd-q2-system и системный Python 3.9+.",
         "Check Q2 model, ARM64, qd-q2-system and system Python 3.9+.",

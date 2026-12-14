@@ -191,9 +191,14 @@ def execute(
         return
     if platform.machine() != "aarch64":
         raise ValueError("Requires Q2 ARM64")
-    package = subprocess.check_output(
-        ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
-    )
+    try:
+        package = subprocess.check_output(
+            ["dpkg-query", "-W", "-f=${Status}", "qd-q2-system"], text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 1:
+            raise
+        raise ValueError("Q2 firmware package missing") from None
     if package.strip() != "install ok installed":
         raise ValueError("Q2 firmware package missing")
     check_idle()

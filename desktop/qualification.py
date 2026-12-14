@@ -200,7 +200,7 @@ def inspect(root):
     settings = firmware.startup_config()
     version = runtime.platform_check()
     if not diagnostics.firmware_version(version):
-        raise ValueError("Q2 firmware package missing")
+        raise ValueError("Unsupported Q2 firmware version format")
     old = m.private_text(config.PROFILE)
     if old is not None:
         inspection.profile_state(json.loads(old), version)

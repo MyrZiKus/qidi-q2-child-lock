@@ -5,6 +5,7 @@ import sys
 import time
 from unittest.mock import Mock
 
+import installer
 import maintenance as m
 import on_q2
 import pytest
@@ -39,6 +40,33 @@ def installed(ready, monkeypatch):
     monkeypatch.setattr(q, "trial", Mock(return_value=IDENTITY))
     monkeypatch.setattr(q, "prompt", Mock(side_effect=["targets", "keys", "panel"]))
     return ready
+
+
+@pytest.mark.parametrize("version", ["", "vendor-build", "1.2/3", "1" * 65])
+def test_unsupported_version_stops_before_capture(installed, monkeypatch, version):
+    old = config.PROFILE.read_bytes()
+    monkeypatch.setattr(q.runtime, "platform_check", lambda: version)
+    with pytest.raises(ValueError) as error:
+        on_q2.execute("hardware", "stop", installed, stream=True)
+    assert installer.failure(str(error.value)) == "firmware_format"
+    q.prompt.assert_not_called()
+    q.trial.assert_not_called()
+    assert config.PROFILE.read_bytes() == old
+
+
+@pytest.mark.parametrize(
+    "status", ["deinstall ok config-files", subprocess.CalledProcessError(1, "dpkg-query")]
+)
+def test_missing_package_is_distinct_from_unsupported_version(installed, status):
+    subprocess.check_output.side_effect = [status]
+    with pytest.raises(ValueError) as error:
+        on_q2.execute("hardware", "stop", installed, stream=True)
+    assert (
+        installer.failure("dpkg-query: qd-q2-system\nOperation failed: " + str(error.value))
+        == "firmware_missing"
+    )
+    on_q2.check_idle.assert_not_called()
+    q.trial.assert_not_called()
 
 
 @pytest.mark.parametrize("route", ["panel", "stock"])

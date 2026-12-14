@@ -164,6 +164,8 @@ def failure(log):
         ("Unexpected service state", "active"),
         ("Refusing unknown installation", "unknown_install"),
         ("Stock service required", "client"),
+        ("Unsupported Q2 firmware version format", "firmware_format"),
+        ("Q2 firmware package missing", "firmware_missing"),
         ("Requires Q2", "platform"),
         ("Requires root", "platform"),
         ("qd-q2-system", "platform"),
