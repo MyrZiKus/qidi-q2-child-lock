@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import diagnostics
 import recovery
@@ -38,6 +39,11 @@ ACTIONS = (
 
 class Problem(Exception):
     """Only finite, local message keys cross the boundary into the UI."""
+
+
+class UpdateResult(NamedTuple):
+    status: str
+    detail: str
 
 
 def settings_for(action, timeout, pin, repeat):
@@ -89,6 +95,7 @@ class SessionKeys:
 
 def failure(log):
     for needle, reason in [
+        ("Updated but startup unconfirmed", "update_boot_unknown"),
         ("Startup unconfirmed", "startup_unknown"),
         ("Startup cancelled", "startup_failed"),
         ("Stop unconfirmed", "stop_unknown"),
@@ -146,7 +153,9 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
         raise Problem("remote")
     if (action in ("settings", "install", "prepare")) != (settings is not None):
         raise Problem("remote")
-    if startup and (action != "install" or not settings.get("digest")):
+    if startup is None and action != "update":
+        raise Problem("remote")
+    if startup and action != "update" and (action != "install" or not settings.get("digest")):
         raise Problem("need_pin")
     if screen is not None or action == "language":
         if action not in ("language", "install") or screen not in ("ru", "en"):
@@ -182,6 +191,7 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
             "stream",
             *([] if screen is None else ["screen=" + screen]),
             *(["startup=on"] if startup else []),
+            *(["startup=keep"] if startup is None else []),
         ]
     )
     channel.settimeout(15)
@@ -233,6 +243,20 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
         if "Q2-PREPARED" not in log.splitlines():
             raise Problem("unconfirmed")
         return ""
+    if action == "update":
+        lines = log.splitlines()
+        if "Already up to date. No files changed." in lines:
+            raise Problem("current")
+        enabled = "Q2-STARTUP-ENABLED" in lines
+        disabled = "Q2-STARTUP-DISABLED" in lines
+        if enabled == disabled or (startup is not None and enabled != startup):
+            raise Problem("startup_unknown")
+        if enabled:
+            # The replacement step reports the intermediate disabled state.
+            detail = summarize(log).replace(" Service inactive and disabled.", "")
+            status = "boot_only_ok" if "Q2-STARTUP-ONLY" in lines else "update_boot_ok"
+            return UpdateResult(status, detail)
+        return UpdateResult("update_ok", summarize(log))
     if (startup or action == "enable_boot") and "Q2-STARTUP-ENABLED" not in log.splitlines():
         raise Problem("startup_unknown")
     if action == "diagnose" or (action == "check" and diagnostics.PREFIX in log):
@@ -240,10 +264,7 @@ def exchange(channel, action, variant, settings, sudo_password, *, screen=None, 
             return diagnostics.parse(log)
         except (ValueError, RecursionError):
             raise Problem("invalid_report") from None
-    if (
-        action in ("update", "rollback")
-        and "Already up to date. No files changed." in log.splitlines()
-    ):
+    if action == "rollback" and "Already up to date. No files changed." in log.splitlines():
         raise Problem("current")
     return summarize(log)
 
@@ -357,7 +378,10 @@ def run(
             report = request(action, settings)
             if action == "diagnose" or isinstance(report, dict):
                 return report
-            return f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n{report}"
+            heading = f"{user}@{name}   {key.get_name()}\n{fingerprint(key)}\n\n"
+            if isinstance(report, UpdateResult):
+                return UpdateResult(report.status, heading + report.detail)
+            return heading + report
         except paramiko.BadHostKeyException:
             raise Problem("changed") from None
         except paramiko.AuthenticationException:

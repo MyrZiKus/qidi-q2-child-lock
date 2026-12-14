@@ -155,10 +155,13 @@ def execute(
         raise ValueError("Missing settings")
     if action in ("enable_boot", "disable_boot") and not stream:
         raise ValueError("Unknown request")
-    if startup and (
-        action != "install" or not stream or not settings or not settings.get("digest")
-    ):
-        raise ValueError("Startup requires a new PIN")
+    if not (stream and action == "update"):
+        if startup is None:
+            raise ValueError("Invalid startup request")
+        if startup and (
+            action != "install" or not stream or not settings or not settings.get("digest")
+        ):
+            raise ValueError("Startup requires a new PIN")
     if action in ("snapshot", "prepare"):
         if not stream or (action == "prepare") != (settings is not None):
             raise ValueError("Invalid preparation request")
@@ -241,11 +244,8 @@ def execute(
         import firmware
         import maintenance
 
-        if (
-            stream
-            and action == "update"
-            and not firmware.disable_startup(root, check_idle, require_inactive, updating=True)
-        ):
+        if stream and action == "update":
+            firmware.update(root, check_idle, require_inactive, startup)
             return
         maintenance.perform(root, action, check_idle, require_inactive)
         return
@@ -291,8 +291,8 @@ def options(args):
     result = {}
     for token in args:
         name, sep, value = token.partition("=")
-        if token == "startup=on" and "startup" not in result:
-            result["startup"] = True
+        if token in ("startup=on", "startup=keep") and "startup" not in result:
+            result["startup"] = True if value == "on" else None
             continue
         if not sep or name not in ("screen", "lang") or value not in ("ru", "en") or name in result:
             raise ValueError("Invalid language request")

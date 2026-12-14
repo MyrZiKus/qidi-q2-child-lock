@@ -135,8 +135,8 @@ TEXT = {
     "password": ("Пароль SSH", "SSH password"),
     "sudo": ("Пароль sudo, если отличается", "Sudo password, if different"),
     "credentials": (
-        "Оставьте пароль SSH пустым для входа через SSH-агент или ключи из ~/.ssh. Пароли не сохраняются.",
-        "Leave the SSH password blank to use an SSH agent or default keys in ~/.ssh. Passwords are never saved.",
+        "Без пароля SSH используются ключи или агент. Пароли действуют до смены подключения или закрытия окна.",
+        "Leave SSH password blank for keys or agent. Passwords stay in memory until you change connection or close setup.",
     ),
     "diagnose": ("Сведения о принтере", "Printer details"),
     "save_report": ("Сохранить отчёт", "Save report"),
@@ -193,6 +193,18 @@ TEXT = {
         "До завершения проверок профиля запуск будет пропускаться.",
         "Startup is skipped until the hardware profile passes validation.",
     ),
+    "boot_keep": (
+        "Без выбора сохранятся текущие настройки Q2. Нажмите, чтобы включить автозапуск, ещё раз — чтобы выключить.",
+        "Leave unchanged to keep the current Q2 settings. Click once to enable startup, twice to disable it.",
+    ),
+    "boot_off": (
+        "После замены файлов автозапуск будет выключен.",
+        "Startup will be disabled after file replacement.",
+    ),
+    "boot_existing": (
+        "Используется PIN, уже сохранённый на Q2. Для запуска нужен проверенный профиль.",
+        "Uses the PIN already saved on the Q2. Startup requires a verified profile.",
+    ),
     "boot_pin": (
         "Сначала задайте PIN на вкладке «Настройки».",
         "Set a PIN in Settings to use this option.",
@@ -242,8 +254,8 @@ TEXT = {
         "Choose startup during installation with a PIN.",
     ),
     "reenter": (
-        "Перед новой операцией проверьте данные входа.",
-        "Review your login details before the next operation.",
+        "Для завершения сеанса закройте установщик.",
+        "Close setup to end this session.",
     ),
     "empty": (
         "Здесь появятся результаты проверки и установки.",
@@ -283,8 +295,8 @@ TEXT = {
         "Remove Child Lock, its profile, PIN and backups from the printer? The service will stop. This cannot be undone.",
     ),
     "update_question": (
-        "Обновить Child Lock? Установщик остановит локер и отключит автозапуск. Экран останется без блокировки даже при сбое. Текущие файлы заменят прошлую копию на Q2. PIN и тайм-аут сохранятся. Калибровку и проверки придётся повторить.",
-        "Update Child Lock? Setup will stop the guard and disable startup. The screen may stay unlocked even if the update fails. Current files replace the previous backup. PIN and delay are kept. Repeat calibration and hardware checks.",
+        "Обновить Child Lock? На время замены файлов локер и автозапуск отключатся. При сбое экран может остаться без блокировки. Текущие файлы заменят прошлую копию на Q2. PIN и тайм-аут сохранятся. Калибровку и проверки придётся повторить.",
+        "Update Child Lock? Setup stops the guard and disables startup during replacement. The screen may stay unlocked on failure. Current files replace the previous backup. PIN and delay are kept. Repeat calibration and hardware checks.",
     ),
     "rollback_question": (
         "Вернуть программу и профиль из копии на Q2? Текущие PIN и тайм-аут сохранятся. Аппаратные подтверждения сбросятся. После отката копия удалится. В версиях без выбора языка настройка языка сбросится. При незавершённой операции сначала восстановится исходное состояние. Служба останется выключенной.",
@@ -392,6 +404,18 @@ TEXT = {
     "update_ok": (
         "Обновление проверено. Копия сохранена на Q2. Служба выключена. Повторите аппаратные проверки.",
         "Update verified. Backup saved on the Q2. Service disabled. Repeat hardware checks.",
+    ),
+    "update_boot_ok": (
+        "Обновление проверено. Копия сохранена на Q2. Автозапуск включён. Служба остановлена до повторной проверки профиля и загрузки Q2.",
+        "Update verified. Backup saved on the Q2. Startup enabled. The service stays stopped until a boot with a verified profile.",
+    ),
+    "boot_only_ok": (
+        "Файлы уже совпадают. Автозапуск и автоблокировка включены. Запуск при загрузке Q2 требует проверенного профиля.",
+        "Files already match. Startup and auto-lock enabled. A verified profile is required at boot.",
+    ),
+    "update_boot_unknown": (
+        "Файлы обновлены, но автозапуск не подтверждён. Проверьте «Сведения о принтере» и настройки автозапуска.",
+        "Files updated, but startup is unconfirmed. Check Printer details and startup settings.",
     ),
     "rollback_ok": (
         "Файлы восстановлены и проверены. Служба выключена. Повторите аппаратные проверки.",

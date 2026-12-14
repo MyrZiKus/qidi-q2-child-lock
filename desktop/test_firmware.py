@@ -477,3 +477,84 @@ def test_boot_condition_requires_verified_profile(ready, monkeypatch):
         config.PROFILE.write_bytes((ready / "config" / name).read_bytes())
         with pytest.raises(ValueError):
             cli.execute(["check-profile"])
+
+
+@pytest.mark.parametrize(
+    "enabled,choice,expected",
+    [
+        (True, None, True),
+        (False, None, False),
+        (False, True, True),
+        (True, True, True),
+        (True, False, False),
+    ],
+)
+def test_update_restores_startup_only_after_commit(
+    ready, monkeypatch, capsys, enabled, choice, expected
+):
+    import inspection
+
+    before = dict(config.read(config.CONFIG), auto=False)
+    config.write(before)
+    original = inspection.service
+
+    def service(name):
+        if name != "qidi-child-lock":
+            return original(name)
+        if not subprocess.run.called:
+            return ("active", "enabled") if enabled else ("inactive", "disabled")
+        if subprocess.run.call_args.args[0][1] == "enable":
+            assert (m.APP / ".previous.json").is_file() and not (m.APP / ".pending.json").exists()
+            return "inactive", "enabled"
+        return "inactive", "disabled"
+
+    monkeypatch.setattr(inspection, "service", service)
+    on_q2.execute("update", "standard", ready, stream=True, startup=choice)
+    assert config.read(config.CONFIG) == dict(before, auto=choice is True)
+    assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
+    commands = [c.args[0][1] for c in subprocess.run.call_args_list]
+    assert commands == (["disable"] if enabled else []) + [
+        "scripts/install.sh",
+        "daemon-reload",
+    ] + (["enable"] if expected else [])
+    output = capsys.readouterr().out
+    assert ("Q2-STARTUP-ENABLED" if expected else "Q2-STARTUP-DISABLED") in output
+
+
+def test_update_can_enable_when_already_current(ready, monkeypatch, capsys):
+    import inspection
+
+    current_files(ready)
+    profile = config.PROFILE.read_bytes()
+    monkeypatch.setattr(
+        inspection,
+        "service",
+        lambda _: ("inactive", "enabled" if subprocess.run.called else "disabled"),
+    )
+    on_q2.execute("update", "standard", ready, stream=True, startup=True)
+    subprocess.run.assert_called_once_with(
+        ["systemctl", "enable", "qidi-child-lock.service"], check=True, timeout=20
+    )
+    assert config.PROFILE.read_bytes() == profile and not (m.APP / ".previous.json").exists()
+    assert "Q2-STARTUP-ONLY" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", ["missing_pin", "probe", "enable"])
+def test_update_startup_failure_order(ready, case):
+    if case == "missing_pin":
+        config.write(config.DEFAULT.copy())
+    if case == "probe":
+        subprocess.run.side_effect = [None, subprocess.CalledProcessError(1, "probe")]
+    before = config.CONFIG.read_bytes()
+    with pytest.raises((ValueError, subprocess.CalledProcessError)) as error:
+        on_q2.execute("update", "standard", ready, stream=True, startup=True)
+    commands = [c.args[0][1] for c in subprocess.run.call_args_list]
+    if case == "missing_pin":
+        assert not commands and "PIN" in str(error.value)
+    elif case == "probe":
+        assert "enable" not in commands and not (m.APP / ".previous.json").exists()
+    else:
+        assert commands[-2:] == ["enable", "disable"]
+        assert installer.failure(str(error.value)) == "update_boot_unknown"
+        assert (m.APP / ".previous.json").is_file()
+    assert config.CONFIG.read_bytes() == before

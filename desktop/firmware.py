@@ -65,13 +65,8 @@ def matches_package(root):
     }
 
 
-def disable_startup(root, check_idle, require_inactive, *, updating=False):
-    if updating and inspection.service("qidi-child-lock") == ("inactive", "disabled"):
-        return True
+def disable_startup(root, check_idle, require_inactive):
     snapshot(root)
-    if updating and matches_package(root):
-        print("Already up to date. No files changed.")
-        return False
     check_idle()
     try:
         subprocess.run(["systemctl", "disable", "--now", GUARD], check=True, timeout=20)
@@ -79,10 +74,53 @@ def disable_startup(root, check_idle, require_inactive, *, updating=False):
     except (OSError, ValueError, subprocess.SubprocessError):
         raise ValueError("Stop unconfirmed") from None
     check_idle()
-    return True
 
 
-def enable_startup(root, check_idle, require_inactive):
+def startup_config():
+    if not config.CONFIG.exists():
+        raise ValueError("Startup requires a PIN")
+    cfg = config.validate(config.read(config.CONFIG))
+    if not cfg["digest"]:
+        raise ValueError("Startup requires a PIN")
+    return cfg
+
+
+def update(root, check_idle, require_inactive, startup):
+    """Keep the live boot setting unless the Windows confirmation overrides it."""
+    state, boot = inspection.service("qidi-child-lock")
+    if state not in ("active", "inactive") or boot not in ("enabled", "disabled"):
+        raise ValueError("Unexpected service state")
+    enable = boot == "enabled" if startup is None else startup
+    pending = m.APP / ".pending.json"
+    if pending.exists() or pending.is_symlink():
+        raise ValueError(m.RECOVERY)
+    try:
+        current = matches_package(root)
+    except OSError:
+        raise ValueError(m.UNKNOWN) from None
+    if current:
+        if startup is True and boot == "disabled":
+            enable_startup(root, check_idle, require_inactive)
+            print("Q2-STARTUP-ONLY")
+        else:
+            print("Already up to date. No files changed.")
+        return
+    if enable:
+        # A PIN entered for a failed install must not replace the printer PIN.
+        startup_config()
+    if (state, boot) != ("inactive", "disabled"):
+        disable_startup(root, check_idle, require_inactive)
+    m.perform(root, "update", check_idle, require_inactive)
+    if enable:
+        try:
+            enable_startup(root, check_idle, require_inactive, set_auto=startup is True)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise ValueError("Updated but startup unconfirmed") from exc
+    else:
+        print("Q2-STARTUP-DISABLED")
+
+
+def enable_startup(root, check_idle, require_inactive, *, set_auto=True):
     """Only enable an inactive, verified installation. Never qualify the panel here."""
     m.directories()
     with m.panel_lock():
@@ -93,22 +131,20 @@ def enable_startup(root, check_idle, require_inactive):
         pending = m.APP / ".pending.json"
         if pending.exists() or pending.is_symlink():
             raise ValueError(m.RECOVERY)
-        if not config.CONFIG.exists():
-            raise ValueError("Startup requires a PIN")
-        cfg = config.validate(config.read(config.CONFIG))
-        if not cfg["digest"]:
-            raise ValueError("Startup requires a PIN")
+        cfg = startup_config()
         check_idle()
         try:
-            config.write(dict(cfg, auto=True))
-            if config.read(config.CONFIG) != dict(cfg, auto=True):
-                raise ValueError("Auto-lock verification failed")
+            if set_auto and not cfg["auto"]:
+                config.write(dict(cfg, auto=True))
+                if config.read(config.CONFIG) != dict(cfg, auto=True):
+                    raise ValueError("Auto-lock verification failed")
             subprocess.run(["systemctl", "enable", GUARD], check=True, timeout=20)
             if inspection.service("qidi-child-lock") != ("inactive", "enabled"):
                 raise ValueError("Unexpected startup state")
         except (OSError, ValueError, subprocess.SubprocessError):
             try:
-                config.write(cfg)
+                if set_auto and not cfg["auto"]:
+                    config.write(cfg)
                 subprocess.run(["systemctl", "disable", GUARD], check=True, timeout=20)
                 require_inactive()
             except (OSError, ValueError, subprocess.SubprocessError):
