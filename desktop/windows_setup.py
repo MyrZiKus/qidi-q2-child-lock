@@ -360,17 +360,21 @@ class Wizard:
 
     def copy_dialog(self, create):
         dialog = filedialog.asksaveasfilename if create else filedialog.askopenfilename
-        path = dialog(
+        options = dict(
             parent=self.root,
             title=self.t("copy_name"),
             defaultextension=".q2lock",
             filetypes=[("Q2 Child Lock", "*.q2lock")],
         )
-        if not path:
-            return None
-        if create and Path(path).exists():
-            messagebox.showwarning(self.t("copy_name"), self.t("copy_failed"), parent=self.root)
-            return None
+        if create:
+            options["confirmoverwrite"] = False
+        while True:
+            path = dialog(**options)
+            if not path:
+                return None
+            if not create or not (Path(path).exists() or Path(path).is_symlink()):
+                break
+            messagebox.showwarning(self.t("copy_name"), self.t("copy_exists"), parent=self.root)
 
         def prompt(key):
             return simpledialog.askstring(

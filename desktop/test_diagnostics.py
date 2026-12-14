@@ -32,6 +32,9 @@ def test_complete_report_schema_and_translations():
         {"password": "super secret"},
         {"kernel": "5.10.1-privatehost"},
         {"firmware": "192.168.10.20"},
+        {"firmware": "192.168.10.20-1"},
+        {"expected": "1" * 65},
+        {"expected": "01.01.02.01\nprivate"},
         {"expected": "10.12.13.14"},
         {"guard": "active\nname.gcode"},
         {"profile": ["matched"]},
@@ -198,3 +201,25 @@ def test_unavailable_metadata_does_not_hide_other_checks(device):
     assert report["settings"] == "unsafe"
     assert report["guard"] == report["firmware"] == report["profile"] == "unknown"
     assert report["touch"] == "found" and report["files"] == "other"
+
+
+@pytest.mark.parametrize("first,second", [("diagnose", "update"), ("update", "diagnose")])
+def test_first_operation_after_boot_holds_lock(tmp_path, monkeypatch, first, second):
+    pytest.importorskip("fcntl")
+    lock_path = tmp_path / "setup.lock"
+
+    def run(action):
+        on_q2.execute_locked(action, "standard", tmp_path, None, stream=False, lock_path=lock_path)
+
+    def during(*args, **kwargs):
+        assert lock_path.is_file()
+        with pytest.raises(ValueError, match="Setup already running"):
+            run(second)
+
+    execute = Mock(side_effect=during)
+    monkeypatch.setattr(on_q2, "execute", execute)
+    run(first)
+    execute.assert_called_once()
+    execute.side_effect = None
+    run(second)
+    assert execute.call_count == 2

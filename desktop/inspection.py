@@ -99,6 +99,36 @@ def backups(report):
             report[field] = "unsafe"
 
 
+def profile_state(profile, firmware):
+    mode, panel_stop = config.profile_options(profile, "daemon")
+    config.validate_matrix(profile["matrix"])
+    plane = profile["plane"]
+    if type(plane) is not int or not 0 <= plane < 2**32:
+        raise ValueError("Invalid plane")
+    for key, value in profile.items():
+        if key.endswith("_verified") and type(value) is not bool:
+            raise ValueError("Invalid verification flag")
+    required = ["input_verified", "overlay_verified"]
+    if not panel_stop:
+        required.append("emergency_route_verified")
+        if mode == "continuous":
+            required.append("active_states_verified")
+    pending = [key for key in required if profile[key] is False]
+    expected = profile["firmware"]
+    if expected == "UNVERIFIED":
+        return "unverified"
+    if not diagnostics.firmware_version(expected):
+        raise ValueError("Invalid firmware version")
+    if not firmware:
+        return "unknown"
+    if firmware != expected:
+        return "mismatch"
+    if pending or plane == 0:
+        return "qualifying"
+    config.profile(profile, firmware, "daemon")
+    return "matched"
+
+
 def settings(report, firmware):
     try:
         m.trusted(config.ROOT, directory=True, private=True)
@@ -119,20 +149,10 @@ def settings(report, firmware):
     try:
         m.trusted(config.PROFILE, private=True)
         profile = config.read(config.PROFILE)
-        if not isinstance(profile, dict) or not isinstance(profile.get("firmware"), str):
-            raise ValueError()
+        report["profile"] = profile_state(profile, firmware)
         expected = profile["firmware"]
         if diagnostics.allowed("expected", expected):
             report["expected"] = expected
-        if expected == "UNVERIFIED":
-            report["profile"] = "unverified"
-        elif not firmware:
-            report["profile"] = "unknown"
-        elif firmware != expected:
-            report["profile"] = "mismatch"
-        else:
-            config.profile(profile, firmware, "daemon")
-            report["profile"] = "matched"
     except FileNotFoundError:
         report["profile"] = "absent"
     except INVALID:
@@ -163,12 +183,14 @@ def hardware(report):
         pass
 
 
-def collect(root):
+def collect(root, *, for_backup=False):
     report = dict.fromkeys(diagnostics.FIELDS, "unknown")
     package = query("dpkg-query", "-W", "-f=${Status} ${Version}", "qd-q2-system")
     prefix = "install ok installed "
     firmware = package[len(prefix) :] if package.startswith(prefix) else ""
-    if diagnostics.allowed("firmware", firmware):
+    if diagnostics.firmware_version(firmware) and (
+        for_backup or diagnostics.allowed("firmware", firmware)
+    ):
         report["firmware"] = firmware
     report["arch"] = "aarch64" if platform.machine() == "aarch64" else "unsupported"
     kernel = re.match(r"[0-9]+\.[0-9]+\.[0-9]+", platform.release())

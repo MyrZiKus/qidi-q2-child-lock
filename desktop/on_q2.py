@@ -193,6 +193,23 @@ def execute(action, variant, root, settings=None, *, stream=False):
         save_settings(config, settings)
 
 
+def execute_locked(
+    action, variant, root, settings, *, stream, lock_path=Path("/run/qidi-child-lock-setup.lock")
+):
+    # Even the first diagnostic after boot must serialize with replacements.
+    import fcntl
+
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Setup already running") from None
+        execute(action, variant, root, settings, stream=stream)
+    finally:
+        os.close(fd)
+
+
 if __name__ == "__main__":
     if os.geteuid() != 0 or sys.version_info < (3, 9):
         sys.exit("Requires root and Python 3.9+ on Q2")
@@ -204,21 +221,9 @@ if __name__ == "__main__":
                 print("Q2-READY", flush=True)
                 settings = json.loads(sys.stdin.buffer.readline(2048))
             unpack(sys.stdin.buffer.read(512 * 1024), sys.argv[1], directory)
-            # Serialize desktop operations, including after a client disconnect.
-            import fcntl
-
-            action = sys.argv[2]
-            stream = sys.argv[4:] == ["stream"]
-            lock_path = Path("/run/qidi-child-lock-setup.lock")
-            if action == "diagnose" and not lock_path.exists():
-                execute(action, sys.argv[3], directory, settings, stream=stream)
-            else:
-                with lock_path.open("r" if action == "diagnose" else "a") as lock:
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        raise ValueError("Setup already running") from None
-                    execute(action, sys.argv[3], directory, settings, stream=stream)
+            execute_locked(
+                sys.argv[2], sys.argv[3], directory, settings, stream=sys.argv[4:] == ["stream"]
+            )
             if sys.argv[4:] == ["stream"]:
                 print("Q2-DONE", flush=True)
     except (

@@ -46,6 +46,10 @@ TEXT = {
         "Введите одинаковые пароли длиной от 12 символов.",
         "Enter matching passphrases of at least 12 characters.",
     ),
+    "copy_exists": (
+        "Файл уже существует. Выберите другое имя для новой копии.",
+        "This file already exists. Choose a different name for the new backup.",
+    ),
     "copy_failed": (
         "Не удалось создать и проверить копию. Выберите новое имя файла. Локер не изменён.",
         "Could not create and verify the backup. Use a new filename. Child Lock was left unchanged.",

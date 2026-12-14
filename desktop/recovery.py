@@ -20,7 +20,12 @@ def validate(data):
         or not 1 <= data["timeout"] <= 86400
         or type(data["stop"]) is not bool
         or type(data["auto"]) is not bool
-        or any(not diagnostics.allowed(k, data[k]) or data[k] == "unknown" for k in ENVIRONMENT)
+        or not diagnostics.firmware_version(data["firmware"])
+        or any(
+            not diagnostics.allowed(k, data[k]) or data[k] == "unknown"
+            for k in ENVIRONMENT
+            if k != "firmware"
+        )
         or data["arch"] != "aarch64"
         or data["touch"] != "found"
         or data["display"] != "found"

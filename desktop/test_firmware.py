@@ -239,3 +239,90 @@ def test_wizard_load_and_comparison_do_not_connect(monkeypatch):
         installer.run.assert_not_called()
     finally:
         root.destroy()
+
+
+@pytest.mark.parametrize(
+    "version", ["01.01.02.01", "01.01.02.01-1", "1:2.3~rc1+vendor-2", "1.2.3.4"]
+)
+def test_preparation_during_qualification(ready, capsys, version):
+    import diagnostics
+    import inspection
+
+    original = subprocess.check_output.side_effect
+
+    def tagged(cmd, **kwargs):
+        return original(cmd, **kwargs).replace("01.01.02.01", version)
+
+    subprocess.check_output.side_effect = tagged
+    profile = json.loads((ready / "config/profile.stop.example.json").read_text())
+    profile["firmware"] = version
+    config.PROFILE.write_text(json.dumps(profile))
+    report = inspection.collect(ready)
+    assert (
+        report["firmware"] == report["expected"] == ("unknown" if version == "1.2.3.4" else version)
+    )
+    assert report["profile"] == diagnostics.guidance(report) == "qualifying"
+    for lang in (0, 1):
+        assert diagnostics.GUIDANCE["qualifying"][lang] in diagnostics.render(report, lang)
+    with pytest.raises(ValueError):
+        config.profile(profile, version, "daemon")
+    data = read(ready, capsys)
+    assert data["firmware"] == version
+    prepare(ready, data)
+    assert config.read(config.PROFILE)["firmware"] == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"input_verified": 0},
+        {"plane": False},
+        {"plane": -1},
+        {"matrix": [0] * 6},
+        {"mode": "bad"},
+        {"allow_continuous_with_panel_stop": True},
+        {"unexpected": True},
+        {"firmware": "01.01.02.01\nprivate"},
+    ],
+)
+def test_malformed_profile_is_not_a_draft(ready, bad):
+    import inspection
+
+    profile = json.loads((ready / "config/profile.example.json").read_text())
+    profile.update(firmware="01.01.02.01")
+    profile.update(bad)
+    config.PROFILE.write_text(json.dumps(profile))
+    assert inspection.collect(ready)["profile"] == "unsafe"
+    with pytest.raises(ValueError, match="Refusing unknown installation"):
+        on_q2.execute("snapshot", "standard", ready, stream=True)
+    subprocess.run.assert_not_called()
+
+
+def test_save_race_never_attempts_disable(monkeypatch, tmp_path):
+    request = Mock(return_value=SAVED)
+    monkeypatch.setattr(recovery, "save", Mock(side_effect=FileExistsError()))
+    with pytest.raises(installer.Problem, match="copy_exists"):
+        installer.prepare(request, (tmp_path / "conflict.q2lock", PASSWORD))
+    request.assert_called_once_with("snapshot", None)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wizard")
+@pytest.mark.parametrize("retry", [True, False])
+def test_save_dialog_requires_new_filename(monkeypatch, tmp_path, retry):
+    import windows_setup as gui
+
+    existing = tmp_path / "old.q2lock"
+    existing.write_bytes(b"original")
+    fresh = str(tmp_path / "new.q2lock")
+    dialog = Mock(side_effect=[str(existing), fresh if retry else ""])
+    monkeypatch.setattr(gui.filedialog, "asksaveasfilename", dialog)
+    monkeypatch.setattr(gui.simpledialog, "askstring", Mock(return_value=PASSWORD))
+    monkeypatch.setattr(gui.messagebox, "showwarning", Mock())
+    wizard = Mock()
+    wizard.t = lambda key: key
+    result = gui.Wizard.copy_dialog(wizard, True)
+    assert result == ((fresh, PASSWORD) if retry else None)
+    assert all(c.kwargs["confirmoverwrite"] is False for c in dialog.call_args_list)
+    assert gui.messagebox.showwarning.call_args.args[1] == "copy_exists"
+    assert gui.simpledialog.askstring.call_count == (2 if retry else 0)
+    assert existing.read_bytes() == b"original"

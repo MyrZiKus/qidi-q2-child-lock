@@ -104,8 +104,11 @@ Hold one finger inside the button until the ring fills. Releasing early, leaving
 
 Select **Printer details** on Windows. The **Report** tab shows the result in Russian or English. Changing the language redraws the same result without reconnecting. Use **Save report** to write just the report to a UTF-8 text file. The console command `diagnose` prints the English report. SSH prompts and terminal banners may contain identifying information, so share only the report itself.
 
-After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mismatch requires fresh hardware checks. An unchanged version cannot rule out driver or client changes. Unknown or unsupported version formats are hidden. The report shows only numeric version fields and predefined status labels. It omits network addresses, usernames, SSH fingerprints, credentials, PIN data, job names and raw device strings.
+After a firmware update, compare **Q2 firmware** with **Profile firmware**. A mismatch requires fresh hardware checks. An unchanged version cannot rule out driver or client changes. The report accepts package versions with revision suffixes and hides address-like values. It omits usernames, SSH fingerprints, credentials, PIN data, job names and raw device strings.
 
+Diagnostics uses the same temporary setup lock in `/run` as installation and updates, even on the first run after boot. If another operation holds the lock, wait for it to finish and try again.
+
+- **Checks in progress** means the firmware matches but the profile still needs hardware checks. You can back up preferences before a firmware change. Complete qualification before enabling the service.
 - **Program files** compares the installation with this package. Differences can indicate another version. An incomplete layout requires inspection before making changes.
 - **Program backup** and **Pending replacement** describe the private copies on the printer. Validation checks the file list and checksum. Rollback still requires a supported layout, an inactive and disabled guard, cold idle and a successful probe.
 - **Lock service** and **Startup** show separate systemd properties. An active unit cannot confirm a locked touchscreen. Moonraker and Klipper entries show service state only. The report never queries print data or triggers a hardware probe.

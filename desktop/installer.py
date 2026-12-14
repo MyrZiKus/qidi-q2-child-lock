@@ -228,6 +228,8 @@ def prepare(request, backup):
         raise
     try:
         recovery.save(path, passphrase, data)
+    except FileExistsError:
+        raise Problem("copy_exists") from None
     except (OSError, ValueError, ImportError):
         raise Problem("copy_failed") from None
     return request("prepare", data)

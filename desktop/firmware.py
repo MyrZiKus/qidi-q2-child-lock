@@ -11,7 +11,7 @@ from qidi_child_lock import config
 
 
 def snapshot(root):
-    report = inspection.collect(root)
+    report = inspection.collect(root, for_backup=True)
     if (
         report["files"] not in ("same", "other")
         or report["guard"] not in ("active", "inactive")
