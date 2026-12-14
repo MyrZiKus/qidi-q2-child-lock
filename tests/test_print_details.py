@@ -227,3 +227,116 @@ def test_long_text_and_missing_values_fit_panel(job):
             assert len(image) == 480 * 272 * 4
     assert ui.duration(None) == "—"
     assert ui.duration(154) == "2 ч 34 мин"
+
+
+def test_shutdown_uses_klipper_error_and_never_reuses_previous_file_message(job):
+    job["print_stats"].update(state="error", message="Previous job")
+    job["webhooks"].update(state="shutdown", state_message="Klipper fault\nMore")
+    assert status.view(job) == ui.Fault("Klipper fault")
+    del job["webhooks"]["state_message"]
+    assert status.view(job) is ui.Notice.FAULT
+    job["webhooks"]["state"] = "ready"
+    assert status.view(job) == ui.Fault("Previous job")
+
+
+def test_explicit_restart_is_bounded_and_data_loss_still_visible(job, clock):
+    feed = status.Feed(
+        lambda **kw: dict(eventtime=clock(), status=job), clock, fetch_metadata=estimate
+    )
+    feed.poll()
+    feed.estimates.worker.join(1)
+    clock.return_value += 70
+    job["webhooks"].update(state="startup", state_message="Printer is not ready")
+    job["print_stats"].update(state="standby", message="Previous job")
+    feed.poll()
+    assert feed.current() is ui.Notice.STARTING
+    clock.return_value += 59
+    feed.poll()
+    assert feed.current() is ui.Notice.STARTING
+    clock.return_value += 1
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    job["webhooks"].update(state="shutdown", state_message="Actual fault")
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current() == ui.Fault("Actual fault")
+
+
+@pytest.mark.parametrize("paused", [True, False])
+@pytest.mark.parametrize("position", [None, True, "abc", float("nan"), -0.1, 1.1])
+def test_bad_sd_without_m73_hides_only_progress_and_time(job, clock, paused, position):
+    job.pop("display_status")
+    if position is None:
+        del job["virtual_sdcard"]["progress"]
+    else:
+        job["virtual_sdcard"]["progress"] = position
+    job["pause_resume"]["is_paused"] = paused
+    est = status.Estimates(estimate, clock)
+    status.view(job, est)
+    est.worker.join(1)
+    view = status.view(job, est)
+    assert view.state == ("PAUSED" if paused else "PRINTING")
+    assert view.percent is None and view.remaining is None and not view.finish
+    assert (view.layer, view.nozzle, view.filename) == (12, 245, "Рама #1.gcode")
+    for keypad in (True, False):
+        assert len(ui.render(job=view, keypad=keypad, stop=ui.StopState.READY)) == 480 * 272 * 4
+
+
+def test_restart_does_not_hide_loss_or_renew_wait_on_reconnection(sample, clock):
+    fetch = Mock(side_effect=lambda **kw: dict(sample, eventtime=clock()))
+    feed = status.Feed(fetch, clock)
+    feed.poll()
+    clock.return_value += 1
+    sample["status"]["webhooks"]["state"] = "startup"
+    feed.poll()
+    assert feed.current() is ui.Notice.STARTING
+    clock.return_value += 1
+    fetch.side_effect = TimeoutError
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    clock.return_value += 58
+    fetch.side_effect = lambda **kw: dict(sample, eventtime=clock())
+    feed.poll()
+    assert feed.current() is ui.Notice.STARTING
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    sample["status"]["webhooks"]["state"] = "ready"
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().state == "IDLE"
+
+
+@pytest.mark.parametrize("boundary", ["same", "duration", "name", "gap", "uid", "size"])
+def test_single_failed_poll_reuses_only_matching_estimates(job, clock, boundary):
+    read = Mock(side_effect=estimate)
+    fetch = Mock(side_effect=lambda **kw: dict(eventtime=clock(), status=job))
+    feed = status.Feed(fetch, clock, fetch_metadata=read)
+    feed.poll()
+    feed.estimates.worker.join(1)
+    clock.return_value += 1
+    feed.poll()
+    assert feed.current().remaining == 45
+    clock.return_value += 1
+    fetch.side_effect = TimeoutError
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+    fetch.side_effect = lambda **kw: dict(eventtime=clock(), status=job)
+    if boundary == "duration":
+        job["print_stats"]["total_duration"] = 0
+    elif boundary == "name":
+        job["print_stats"]["filename"] = "next.gcode"
+    elif boundary == "gap":
+        clock.return_value += status.DISPLAY_TTL - 2
+    elif boundary == "uid":
+        job["print_stats"]["uid"] = 2
+    elif boundary == "size":
+        job["virtual_sdcard"]["file_size"] = 460
+    clock.return_value += 1
+    feed.poll()
+    feed.estimates.worker.join(1)
+    if boundary == "same":
+        assert feed.current().remaining == 45 and feed.current().finish and read.call_count == 1
+    else:
+        assert feed.current().remaining is None and read.call_count == 2

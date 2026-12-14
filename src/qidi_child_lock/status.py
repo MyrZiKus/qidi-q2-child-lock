@@ -123,9 +123,7 @@ def value(x, maximum):
 
 def job_progress(panel, sd):
     progress = panel.get("progress")
-    if not safety.number(progress) or not 0 <= progress <= 1:
-        return value(sd["progress"], 1)
-    if progress < 1:
+    if safety.number(progress) and 0 <= progress < 1:
         return progress
     # M73 can still report the previous job's 100% after a restart.
     # Use the current file position until the panel reports new progress.
@@ -136,10 +134,15 @@ def job_progress(panel, sd):
 def view(status, estimates=None, wall=time.time):
     stats = object_data(status.get("print_stats"))
     state = stats.get("state")
-    if status["webhooks"]["state"] != "ready" or state == "error":
-        message = short_text(stats.get("message")) or short_text(
-            status["webhooks"].get("state_message")
-        )
+    hooks = status["webhooks"]
+    if hooks["state"] == "startup" and state != "error":
+        return Notice.STARTING
+    if hooks["state"] not in ("ready", "startup"):
+        # A previous file's error can survive a controller shutdown.
+        message = short_text(hooks.get("state_message"))
+        return Fault(message) if message else Notice.FAULT
+    if state == "error":
+        message = short_text(stats.get("message"))
         return Fault(message) if message else Notice.FAULT
     heaters = [status[key] for key in safety.HEATERS]
     temps = [value(h["temperature"], 999) for h in heaters]
@@ -208,6 +211,7 @@ class Feed:
         self.clock = clock
         self.estimates = Estimates(fetch_metadata, clock)
         self.startup_until = clock() + STARTUP_LIMIT
+        self.restart_until = 0.0
         self.latest = (-math.inf, Notice.STARTING)
         self.job_id = 0
         self.job_key = self.duration = None
@@ -224,9 +228,13 @@ class Feed:
 
     def current(self):
         stamp, display = self.latest
-        if display is Notice.STARTING and self.clock() < self.startup_until:
-            return display
-        if not 0 <= self.clock() - stamp < DISPLAY_TTL:
+        now = self.clock()
+        if display is Notice.STARTING:
+            if stamp == -math.inf:
+                return display if now < self.startup_until else Notice.UNAVAILABLE
+            if now >= self.restart_until:
+                return Notice.UNAVAILABLE
+        if not 0 <= now - stamp < DISPLAY_TTL:
             return Notice.UNAVAILABLE
         return display
 
@@ -259,27 +267,34 @@ class Feed:
                 raise ValueError("Stale status")
             if stamp <= self.latest[0]:
                 return
-            if stamp - self.latest[0] >= DISPLAY_TTL:
+            if self.clock() - self.latest[0] >= DISPLAY_TTL:
                 self.estimates.reset()
             status = result["status"]
-            if (
-                self.latest[1] is Notice.STARTING
-                and status.get("webhooks", {}).get("state") == "startup"
-                and status.get("print_stats", {}).get("state") != "error"
-            ):
-                return
             display = view(status, self.estimates)
+            if display is Notice.STARTING:
+                if self.latest[0] == -math.inf:
+                    return  # Keep the original boot deadline.
+                if not self.restart_until:
+                    self.restart_until = self.clock() + STARTUP_LIMIT
+            else:
+                self.restart_until = 0.0
             if not isinstance(display, JobView) or display.state not in ("PRINTING", "PAUSED"):
                 self.estimates.reset()
             self.latest = (stamp, self.track_job(status, display))
         except (OSError, HTTPException, json.JSONDecodeError, UnicodeDecodeError):
             # Only transient failures during boot get a grace period. A loss
             # after the first reading must be visible immediately.
-            if self.latest[1] is not Notice.STARTING:
-                self.latest = (self.latest[0], Notice.UNAVAILABLE)
-            self.estimates.reset()
+            if self.latest[0] != -math.inf:
+                self.unavailable()
         except Exception:
-            self.latest = (self.latest[0], Notice.UNAVAILABLE)
+            self.unavailable()
+
+    def unavailable(self):
+        # Hide all live values immediately. Keep only the job-bound metadata
+        # until the next sample revalidates its identity or the gap expires.
+        stamp = self.latest[0]
+        self.latest = (stamp, Notice.UNAVAILABLE)
+        if self.clock() - stamp >= DISPLAY_TTL:
             self.estimates.reset()
 
     def _run(self):

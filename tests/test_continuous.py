@@ -295,7 +295,9 @@ def test_bad_progress_cannot_affect_capture(continuous, sample, bad):
     s["virtual_sdcard"]["progress"] = bad
     continuous.feed.poll()
     assert continuous.lock()
-    assert continuous.view is ui.Notice.UNAVAILABLE
+    assert ui.is_printing(continuous.view)
+    assert continuous.view.percent is None and continuous.view.remaining is None
+    assert continuous.view.nozzle == 25
 
 
 def test_visible_drain_tracks_temperatures_faults_and_staleness(continuous, sample, clock):
