@@ -275,6 +275,36 @@ def test_fresh_display_cannot_resurrect_stalled_owner(continuous, clock, sample)
     m.touch.release.assert_called_once()
 
 
+def test_display_uses_klipper_clock_for_freshness(monkeypatch, sample):
+    # Q2 during a print: Klipper's sample led CLOCK_MONOTONIC by 8.5 ms
+    # but was already 54 ms old on CLOCK_MONOTONIC_RAW.
+    clocks = Mock()
+    clocks.monotonic.return_value = 959.69577
+    clocks.clock_gettime.return_value = 959.75868
+    monkeypatch.setattr(status, "time", clocks)
+    sample["eventtime"] = 959.70428
+    sample["status"]["print_stats"]["state"] = "printing"
+    feed = status.Feed(fetch=lambda **_: sample)
+    feed.poll()
+    assert ui.is_printing(feed.current())
+    clocks.clock_gettime.assert_called_with(clocks.CLOCK_MONOTONIC_RAW)
+
+    # A replay cannot extend the lifetime past four seconds from the sample.
+    clocks.clock_gettime.return_value = sample["eventtime"] + status.DISPLAY_TTL
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+
+
+def test_future_display_sample_immediately_hides_print(clock, sample):
+    sample["status"]["print_stats"]["state"] = "printing"
+    feed = status.Feed(fetch=lambda **_: sample, clock=clock)
+    feed.poll()
+    assert ui.is_printing(feed.current())
+    sample["eventtime"] = clock() + 0.001
+    feed.poll()
+    assert feed.current() is ui.Notice.UNAVAILABLE
+
+
 def test_missing_or_duplicate_status_expires_without_unlock(continuous, clock, sample):
     m = continuous
     m.feed.poll()
