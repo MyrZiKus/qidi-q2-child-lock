@@ -1,6 +1,6 @@
 # QIDI Q2 compatibility
 
-**No Q2 firmware has been qualified for continuous use with [the current version of Child Lock](VERSION).** The final 0.6.1 installer changes were tested offline. Both screen variants capture all touchscreen input, including taps intended for the stock emergency controls. Keep the service disabled on unverified hardware.
+**No Q2 firmware has been qualified for continuous use with [the current version of Child Lock](VERSION).** The 0.6.2 display fixes were observed during a cold boot on one Q2. Both screen variants capture all touchscreen input, including taps intended for the stock emergency controls. Keep the service disabled on unverified hardware.
 
 ## Physical observations
 
@@ -11,6 +11,7 @@ Each row describes only the device and test recorded in its source. Unknown fiel
 | QIDI Q2 | 01.01.02.01 | Unknown | Early build, revision unknown | Unknown | 2026-12-12 to 2026-12-13 | [Initial checks](QUALIFICATION.md#evidence-by-version) recorded passive PIN input, visible output and status samples roughly one second apart. Exclusive capture was outside the test. |
 | QIDI Q2 | Unknown | Unknown | 0.2.0a7, exact installed revision unknown | With STOP | 2026-12-13 | [Supervised trial](QUALIFICATION.md#evidence-by-version) covered cold-idle capture, PIN release, overlay STOP and continuous service startup on a stationary printer. Active printing and reboot persistence remain unverified. |
 | QIDI Q2 | Unknown | Unknown | 0.6.1 development build, exact revision unknown | Unknown | 2026-12-14 | The owner reported successful startup after testing the guided setup. Operation during printing and emergency controls were outside this report. |
+| QIDI Q2 | 01.01.02.01 | 5.10.160 | 0.6.2 display code (`d73de68`) | With STOP | 2026-12-29 | [Cold boot](QUALIFICATION.md#evidence-by-version) showed initialization followed by standby. No Busy or No printer data message appeared in 597 sampled frames. The release installer, active printing and STOP delivery were outside this trial. |
 
 The [stock panel investigation](QUALIFICATION.md#cooperative-panel-trial--2026-12-13) found that the Q2 on 01.01.02.01 reads the touch device directly. Immediate access to the stock emergency actions during exclusive capture remains unverified. From 0.2.0a8 onward, the overlay STOP appears only while printing. The earlier cold-idle trial cannot validate this behavior.
 
