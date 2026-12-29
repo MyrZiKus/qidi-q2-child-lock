@@ -218,6 +218,7 @@ class Feed:
         self.estimates = Estimates(fetch_metadata, clock)
         self.startup_until = clock() + STARTUP_LIMIT
         self.restart_until = 0.0
+        self.busy_pending = False
         self.latest = (-math.inf, Notice.STARTING)
         self.job_id = 0
         self.job_key = self.duration = None
@@ -265,6 +266,22 @@ class Feed:
             self.duration = seconds
         return replace(display, job_id=self.job_id)
 
+    def boot_display(self, status, display):
+        # Q2 can report idle_timeout=Printing for one poll during cold boot.
+        # Keep only the standby label, never the previous temperatures.
+        previous = self.current()
+        self.busy_pending = (
+            not self.busy_pending
+            and isinstance(display, JobView)
+            and display.state == "BUSY"
+            and status["print_stats"]["state"] == "standby"
+            and status["idle_timeout"]["state"] == "Printing"
+            and self.clock() < self.startup_until
+            and isinstance(previous, JobView)
+            and previous.state == "STANDBY"
+        )
+        return replace(display, state="STANDBY") if self.busy_pending else display
+
     def poll(self):
         try:
             result = self.fetch(timeout=2.5)
@@ -276,7 +293,7 @@ class Feed:
             if self.clock() - self.latest[0] >= DISPLAY_TTL:
                 self.estimates.reset()
             status = result["status"]
-            display = view(status, self.estimates)
+            display = self.boot_display(status, view(status, self.estimates))
             if display is Notice.STARTING:
                 if self.latest[0] == -math.inf:
                     return  # Keep the original boot deadline.

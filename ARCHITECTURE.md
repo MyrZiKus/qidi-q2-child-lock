@@ -54,6 +54,13 @@ reject fresh samples as future data. The reader still rejects future timestamps
 and samples aged four seconds or more. Input leases and gesture timers keep
 their own local monotonic clock.
 
+During the reader's first 60 seconds, the Q2 can briefly report
+`idle_timeout=Printing` while `print_stats` remains in standby. If the screen
+already shows a fresh standby reading, the first such BUSY sample updates
+temperatures and keeps the standby label. A second consecutive BUSY sample
+with a newer timestamp shows **Занят**. Printing, pause, heating, cooling,
+faults and loss of data still take effect immediately.
+
 ## Print estimates
 
 Only the continuous display reader requests `display_status`. [Klipper progress](https://www.klipper3d.org/Status_Reference.html#display_status) can include M73 updates or fall back to file position. Zero is valid during preparation. Missing or invalid panel progress falls back to `virtual_sdcard.progress`. If both are invalid, only progress and time are unavailable. Job status, temperatures, layers and the printing-only STOP remain independent of progress. A panel reading of 100% can belong to the previous job. During printing or pause, the reader uses the current file position for that reading. If the position is unavailable, the screen shows dashes for progress and time while retaining the job status. If both sources still report 100%, their values alone cannot identify a restart. The guard does not send G-code.

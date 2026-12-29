@@ -58,6 +58,79 @@ def test_boot_lock_with_no_data_and_local_relock(manager, cfg, clock, with_reade
     assert m.state == "locked"
 
 
+def test_boot_busy_flash_keeps_standby_and_live_temperatures(clock, sample):
+    # Q2 cold boot: the guard started at 18 s, standby at 52 s, busy at 59 s.
+    clock.return_value = 18
+    feed = status.Feed(fetch=lambda **_: dict(sample, eventtime=clock()), clock=clock)
+    s = sample["status"]
+    for second in range(52, 61):
+        clock.return_value = second
+        s["idle_timeout"]["state"] = "Printing" if second == 59 else "Ready"
+        s["extruder"]["temperature"] = 26 if second >= 59 else 25
+        feed.poll()
+        assert feed.current() == ui.JobView("STANDBY", 0, s["extruder"]["temperature"], 25, 25)
+
+
+def test_boot_busy_requires_a_second_distinct_sample(clock, sample):
+    feed = status.Feed(fetch=lambda **_: sample, clock=clock)
+    s = sample["status"]
+    s["idle_timeout"]["state"] = "Ready"
+    feed.poll()
+    s["idle_timeout"]["state"] = "Printing"
+    clock.return_value += 1
+    sample["eventtime"] = clock()
+    feed.poll()
+    feed.poll()  # A duplicate cannot confirm activity.
+    assert feed.current().state == "STANDBY"
+    for _ in range(2):
+        clock.return_value += 1
+        sample["eventtime"] = clock()
+        feed.poll()
+        assert feed.current().state == "BUSY"
+
+
+@pytest.mark.parametrize("boundary", ["deadline", "expired", "unknown", "cancelled"])
+def test_busy_is_immediate_outside_boot_transition(clock, sample, boundary):
+    feed = status.Feed(fetch=lambda **_: dict(sample, eventtime=clock()), clock=clock)
+    s = sample["status"]
+    if boundary == "deadline":
+        clock.return_value = feed.startup_until - 1
+    s["idle_timeout"]["state"] = "Ready"
+    feed.poll()
+    clock.return_value += status.DISPLAY_TTL if boundary == "expired" else 1
+    s["idle_timeout"]["state"] = "unknown" if boundary == "unknown" else "Printing"
+    if boundary == "cancelled":
+        s["print_stats"]["state"] = "cancelled"
+    feed.poll()
+    assert feed.current().state == "BUSY"
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        ({"print_stats": {"state": "printing"}}, "PRINTING"),
+        ({"virtual_sdcard": {"is_active": True}}, "PRINTING"),
+        ({"pause_resume": {"is_paused": True}}, "PAUSED"),
+        ({"extruder": {"target": 200}}, "HEATING"),
+        ({"heater_bed": {"temperature": 42}}, "COOLING"),
+        ({"webhooks": {"state": "shutdown"}}, ui.Notice.FAULT),
+        ({"print_stats": {"state": "unknown"}}, ui.Notice.UNAVAILABLE),
+    ],
+)
+def test_boot_standby_never_delays_other_states(clock, sample, change, expected):
+    feed = status.Feed(fetch=lambda **_: dict(sample, eventtime=clock()), clock=clock)
+    s = sample["status"]
+    s["idle_timeout"]["state"] = "Ready"
+    feed.poll()
+    clock.return_value += 1
+    s["idle_timeout"]["state"] = "Printing"
+    for key, fields in change.items():
+        s[key].update(fields)
+    feed.poll()
+    display = feed.current()
+    assert (display.state if isinstance(display, ui.JobView) else display) == expected
+
+
 def test_boot_wait_is_bounded_even_if_reader_stalls(continuous, clock, sample):
     m = continuous
     m.feed.fetch = Mock(side_effect=ConnectionRefusedError)
