@@ -47,6 +47,13 @@ The service chooses a policy once after profile validation. An omitted mode sele
 
 [Feed](src/qidi_child_lock/status.py) polls status on a dedicated thread with a fixed local GET, a 2.5 s socket timeout and a nominal one-second cadence. It publishes only an immutable timestamp and display value. The manager reads the latest pair without joining the worker. During the first 60 seconds after reader startup, connection failures, HTTP 404 or 5xx, incomplete responses, invalid JSON and Klipper startup show **Инициализация принтера…** until a reading or fault arrives. After a valid reading, only an explicit Klipper startup state starts another bounded 60-second initialization period. Repeated startup reports do not extend it. Shutdown text comes from the controller, while a file error on a ready controller uses the job message. Later request failures or four seconds without a current Klipper timestamp show **Нет данных**. Old responses cannot refresh the display. Event timestamps are compared on the printer, never across hosts. A valid fault indication takes priority over job data. The label is a summary and cannot replace stock fault details. The reader does not update PIN or inactivity deadlines. PIN processing, ordinary release, input expiry and shutdown do not wait for HTTP.
 
+The Q2 Klipper build uses `CLOCK_MONOTONIC_RAW` in `klippy/chelper/pyhelper.c`.
+The display reader uses that same clock for event age and expiry. During a print,
+the adjusted `CLOCK_MONOTONIC` lagged the raw clock by about 63 ms, enough to
+reject fresh samples as future data. The reader still rejects future timestamps
+and samples aged four seconds or more. Input leases and gesture timers keep
+their own local monotonic clock.
+
 ## Print estimates
 
 Only the continuous display reader requests `display_status`. [Klipper progress](https://www.klipper3d.org/Status_Reference.html#display_status) can include M73 updates or fall back to file position. Zero is valid during preparation. Missing or invalid panel progress falls back to `virtual_sdcard.progress`. If both are invalid, only progress and time are unavailable. Job status, temperatures, layers and the printing-only STOP remain independent of progress. A panel reading of 100% can belong to the previous job. During printing or pause, the reader uses the current file position for that reading. If the position is unavailable, the screen shows dashes for progress and time while retaining the job status. If both sources still report 100%, their values alone cannot identify a restart. The guard does not send G-code.

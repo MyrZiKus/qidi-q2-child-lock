@@ -17,6 +17,12 @@ STARTUP_LIMIT = 60.0
 DISPLAY_QUERY = safety.QUERY + "&display_status=progress,message"
 
 
+def klipper_clock():
+    # Q2 Klipper timestamps events with CLOCK_MONOTONIC_RAW. The adjusted
+    # CLOCK_MONOTONIC can lag it and make fresh samples appear to be in the future.
+    return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+
+
 def display_snapshot(*, timeout):
     return safety.get_result(DISPLAY_QUERY, timeout)
 
@@ -206,7 +212,7 @@ def view(status, estimates=None, wall=time.time):
 class Feed:
     """One writer publishes immutable pairs. Readers never wait for the worker."""
 
-    def __init__(self, fetch=display_snapshot, clock=time.monotonic, *, fetch_metadata=metadata):
+    def __init__(self, fetch=display_snapshot, clock=klipper_clock, *, fetch_metadata=metadata):
         self.fetch = fetch
         self.clock = clock
         self.estimates = Estimates(fetch_metadata, clock)
