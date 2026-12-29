@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2 (Experimental)
+
+- Fixed false “No printer data” warnings caused by a clock mismatch. The display reader now checks timestamps against the same raw monotonic clock as Q2 Klipper. It still rejects future timestamps and expires readings after four seconds. [PR #15](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/15)
+- Fixed a brief “Busy” flash during startup. For the first 60 seconds, a single activity report during standby keeps the standby label and updates temperatures. A second consecutive report confirms “Busy”. Printing, pause, heating, cooling, faults and data loss still appear immediately. [PR #16](https://github.com/MyrZiKus/qidi-q2-child-lock/pull/16)
+
 ## 0.6.1 (Experimental)
 
 - Compatibility checks, installation, updates, guided screen and touch checks, startup enablement, PIN and delay changes and preference backups accept a cold Q2 in `Ready` without waiting for the Klipper idle timeout.
